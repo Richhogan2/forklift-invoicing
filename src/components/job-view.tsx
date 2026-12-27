@@ -1,0 +1,626 @@
+import { useEffect, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { Printer, X } from "lucide-react";
+import { ShopHeader } from "@/components/shop-header";
+import { SignaturePad } from "@/components/signature-pad";
+import { SyncStatus } from "@/components/sync-status";
+import { Button, Field, NumberField, TextArea, TextInput } from "@/components/ui";
+import { QbNoticeBanner } from "@/components/qb-notice";
+import { unpricedPartCount } from "@/lib/shop/books";
+import { invoicePlainText } from "@/lib/shop/export";
+import { invoiceLabel, laborAmount, money, partAmount, timeLabel, totals } from "@/lib/shop/money";
+import { lineCode } from "@/lib/shop/prefix";
+import { workOrderQbHash, workOrderQbNotice } from "@/lib/shop/qb-status";
+import { useShop } from "@/lib/shop/store";
+import { HOME_TABS, ORDER_TYPE_LABEL, STATUS_LABEL, PM_CHECK_OPTIONS, PM_LISTS, PM_PLANS, pmPrice, type HomeTab, type PmCheck, type PmCheckStatus, type PmPlan } from "@/lib/shop/types";
+
+export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
+  const navigate = useNavigate();
+  const job = useShop((state) => state.jobs.find((item) => item.id === jobId));
+  const settings = useShop((state) => state.settings);
+  const updateJob = useShop((state) => state.updateJob);
+  const setIntakeStatus = useShop((state) => state.setIntakeStatus);
+  const startJob = useShop((state) => state.startJob);
+  const addLabor = useShop((state) => state.addLabor);
+  const addPart = useShop((state) => state.addPart);
+  const updateLabor = useShop((state) => state.updateLabor);
+  const updatePart = useShop((state) => state.updatePart);
+  const removeLabor = useShop((state) => state.removeLabor);
+  const removePart = useShop((state) => state.removePart);
+  const completeJob = useShop((state) => state.completeJob);
+  const closeJob = useShop((state) => state.closeJob);
+  const reopenJob = useShop((state) => state.reopenJob);
+  const deleteJob = useShop((state) => state.deleteJob);
+  const role = useShop((state) => state.role);
+  const markQuickBooksSent = useShop((state) => state.markQuickBooksSent);
+  const [editing, setEditing] = useState(false);
+  const [customerView, setCustomerView] = useState(false);
+  const [signature, setSignature] = useState<string | null>(null);
+  const [signerName, setSignerName] = useState("");
+  const [signError, setSignError] = useState("");
+  const back = HOME_TABS.find((tab) => tab.id === from)?.label ?? "Home";
+  const goHome = from === "create-wo";
+  const backTo = { tab: goHome ? null : from, order: null };
+
+  useEffect(() => {
+    setEditing(false);
+    setCustomerView(false);
+    setSignature(null);
+    setSignerName("");
+    setSignError("");
+  }, [jobId]);
+
+  if (!job) {
+    return (
+      <>
+        <ShopHeader
+          title="Work order"
+          onBack={() => {
+            void navigate({ to: "/", search: backTo });
+          }}
+          backLabel={goHome ? "Home" : back}
+        />
+        <p className="text-sm text-muted">That work order is not on this shop.</p>
+      </>
+    );
+  }
+
+  const locked = job.status === "completed";
+  const summary = locked || customerView;
+  const started = !!job.startedAt;
+  const bill = totals(job);
+  const needsPrice = unpricedPartCount(job.parts) > 0;
+  const editor = role === "owner" || role === "dispatcher";
+  const shop = settings.shopName.trim();
+
+  const current = job;
+  async function sign() {
+    if (!signature) {
+      setSignError("Sign in the box.");
+      return;
+    }
+    if (!signerName.trim()) {
+      setSignError("Type the name of the person signing.");
+      return;
+    }
+    setSignError("");
+    const saved = await completeJob(current.id, signature, signerName);
+    if (!saved) setSignError("Could not save the signature.");
+    else setCustomerView(false);
+  }
+
+  return (
+    <div>
+      <ShopHeader
+        eyebrow={shop || "Service Desk"}
+        title={invoiceLabel(job.number, job.creatorInitials)}
+        onBack={() => {
+          if (customerView) {
+            setCustomerView(false);
+            return;
+          }
+          void navigate({ to: "/", search: backTo });
+        }}
+        backLabel={customerView ? "Invoice" : goHome ? "Home" : back}
+        trailing={
+          <div className="flex items-center gap-2">
+            <span className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-medium text-accent-fg">{STATUS_LABEL[job.status]}</span>
+            <button type="button" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-accent-fg" onClick={() => window.print()}>
+              <Printer className="h-4 w-4" />
+              Print
+            </button>
+          </div>
+        }
+      />
+
+      <article className={`print-sheet min-w-0 rounded-xl border p-4 ${needsPrice && !customerView ? "needs-price border-[#c4a15a] bg-check" : "border-line bg-surface"}`}>
+        <p className="font-mono text-xs font-medium text-muted">{invoiceLabel(job.number, job.creatorInitials)}</p>
+        <h1 className="mt-1 text-2xl font-medium tracking-tight text-ink">{shop || "Service invoice"}</h1>
+        {settings.shopPhone.trim() || settings.shopEmail.trim() ? (
+          <p className="text-sm text-muted">{[settings.shopPhone.trim(), settings.shopEmail.trim()].filter(Boolean).join(" · ")}</p>
+        ) : null}
+        <p className="mt-3 text-sm text-muted">
+          {ORDER_TYPE_LABEL[job.orderType === "pm" ? "pm" : "repair"]} · Taken {timeLabel(job.createdAt)}
+        </p>
+        {job.completedAt ? <p className="text-sm text-muted">Closed {timeLabel(job.completedAt)}</p> : null}
+        {customerView ? null : <SyncStatus jobId={job.id} />}
+        {needsPrice && !customerView ? <p className="no-print mt-2 text-sm font-medium text-ink">A part on this order has no price.</p> : null}
+        {customerView ? null : (
+          <QbNoticeBanner
+            notice={workOrderQbNotice(job)}
+            sentAt={job.qbSentAt}
+            onConfirm={() => {
+              void markQuickBooksSent([{ id: job.id, hash: workOrderQbHash(job) }], []);
+            }}
+          />
+        )}
+
+        <section className="mt-5 border-t border-line pt-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-lg font-medium">Work order</h2>
+            {!summary ? (
+              <button type="button" className="no-print min-h-11 px-2 text-sm font-medium text-ink" onClick={() => setEditing((open) => !open)}>
+                {editing ? "Done" : "Edit"}
+              </button>
+            ) : null}
+          </div>
+          {editing && !summary ? (
+            <div className="mt-3 grid gap-3">
+              <fieldset>
+                <legend className="mb-2 text-sm font-medium text-ink">Work order type</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["repair", "pm"] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      aria-pressed={(job.orderType === "pm" ? "pm" : "repair") === option}
+                      onClick={() => updateJob(job.id, { orderType: option, pmPlan: option === "pm" ? job.pmPlan : null })}
+                      className={
+                        (job.orderType === "pm" ? "pm" : "repair") === option
+                          ? "min-h-11 rounded-sm border border-accent bg-accent text-sm font-medium text-accent-fg"
+                          : "min-h-11 rounded-sm border border-line bg-surface text-sm font-medium text-ink"
+                      }
+                    >
+                      {ORDER_TYPE_LABEL[option]}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              {!started ? (
+                <fieldset>
+                  <legend className="mb-2 text-sm font-medium text-ink">Desk status</legend>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(["new", "pending"] as const).map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        aria-pressed={job.status === option}
+                        onClick={() => setIntakeStatus(job.id, option)}
+                        className={
+                          job.status === option
+                            ? "min-h-11 rounded-sm border border-accent bg-accent text-sm font-medium text-accent-fg"
+                            : "min-h-11 rounded-sm border border-line bg-surface text-sm font-medium text-ink"
+                        }
+                      >
+                        {option === "new" ? "New Job" : "Pending"}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+              ) : null}
+              <Field label="Company name">
+                <TextInput value={job.company} onChange={(event) => updateJob(job.id, { company: event.target.value })} />
+              </Field>
+              <Field label="Company phone number">
+                <TextInput value={job.phone} inputMode="tel" onChange={(event) => updateJob(job.id, { phone: event.target.value })} />
+              </Field>
+              <Field label="Company email">
+                <TextInput value={job.email} inputMode="email" onChange={(event) => updateJob(job.id, { email: event.target.value })} />
+              </Field>
+              <Field label="Company street address">
+                <TextInput value={job.street} onChange={(event) => updateJob(job.id, { street: event.target.value })} />
+              </Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Company state">
+                  <TextInput value={job.state} onChange={(event) => updateJob(job.id, { state: event.target.value })} />
+                </Field>
+                <Field label="Company zipcode">
+                  <TextInput value={job.zip} inputMode="numeric" onChange={(event) => updateJob(job.id, { zip: event.target.value })} />
+                </Field>
+              </div>
+              <Field label="Contact personnel name">
+                <TextInput value={job.customerName} onChange={(event) => updateJob(job.id, { customerName: event.target.value })} />
+              </Field>
+              <Field label="Contact personnel phone number">
+                <TextInput value={job.contactPhone} inputMode="tel" onChange={(event) => updateJob(job.id, { contactPhone: event.target.value })} />
+              </Field>
+              <Field label="Truck make">
+                <TextInput value={job.truckMake} onChange={(event) => updateJob(job.id, { truckMake: event.target.value })} />
+              </Field>
+              <Field label="Truck model">
+                <TextInput value={job.truckModel} onChange={(event) => updateJob(job.id, { truckModel: event.target.value })} />
+              </Field>
+              <Field label="Truck serial #">
+                <TextInput value={job.truckSerial} onChange={(event) => updateJob(job.id, { truckSerial: event.target.value })} />
+              </Field>
+              <Field label="Truck Sub ID #">
+                <TextInput value={job.truckSubId} onChange={(event) => updateJob(job.id, { truckSubId: event.target.value })} />
+              </Field>
+              <Field label="Truck Mast #">
+                <TextInput value={job.truckMast} onChange={(event) => updateJob(job.id, { truckMast: event.target.value })} />
+              </Field>
+              <Field label="Truck Engine Make">
+                <TextInput value={job.truckEngineMake} onChange={(event) => updateJob(job.id, { truckEngineMake: event.target.value })} />
+              </Field>
+              <Field label="Truck Engine Size">
+                <TextInput value={job.truckEngineSize} onChange={(event) => updateJob(job.id, { truckEngineSize: event.target.value })} />
+              </Field>
+              <Field label="Job description">
+                <TextArea maxLength={2000} value={job.description} onChange={(event) => updateJob(job.id, { description: event.target.value })} />
+              </Field>
+            </div>
+          ) : (
+            <div className="mt-2 text-sm">
+              {job.orderType === "pm" && job.pmPlan ? (
+                <p className="font-medium text-ink">
+                  {PM_PLANS.find((plan) => plan.id === job.pmPlan)?.label}
+                  {customerView ? "" : ` · ${money(pmPrice(job.pmPlan))}`}
+                </p>
+              ) : null}
+              {job.company.trim() ? <p className="text-base font-medium text-ink">{job.company}</p> : null}
+              <p className="text-muted">{job.phone}</p>
+              <p className="text-muted">{job.email}</p>
+              {[job.street, job.state, job.zip].some((part) => part.trim()) ? (
+                <p className="text-muted">{[job.street, job.state, job.zip].filter((part) => part.trim()).join(", ")}</p>
+              ) : null}
+              <p className="mt-3 text-base font-medium text-ink">{job.customerName}</p>
+              {job.contactPhone.trim() ? <p className="text-muted">{job.contactPhone}</p> : null}
+              {[job.truckMake, job.truckModel, job.truckSerial, job.truckSubId, job.truckMast, job.truckEngineMake, job.truckEngineSize].some((part) => part.trim()) ? (
+                <p className="mt-3 text-muted">
+                  {[
+                    [job.truckMake, job.truckModel].filter((part) => part.trim()).join(" "),
+                    job.truckSerial.trim() ? `SN ${job.truckSerial.trim()}` : "",
+                    job.truckSubId.trim() ? `Sub ${job.truckSubId.trim()}` : "",
+                    job.truckMast.trim() ? `Mast ${job.truckMast.trim()}` : "",
+                    [job.truckEngineMake, job.truckEngineSize].filter((part) => part.trim()).join(" "),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              ) : null}
+              <p className="mt-3 whitespace-pre-wrap wrap-anywhere text-ink">{job.description}</p>
+            </div>
+          )}
+        </section>
+
+        {started && job.orderType === "pm" ? (
+          <section className="mt-5 border-t border-line pt-4">
+            <h2 className="text-lg font-medium">Lift truck</h2>
+            {summary ? (
+              <p className="mt-2 text-sm text-ink">
+                {job.pmPlan
+                  ? customerView
+                    ? PM_PLANS.find((plan) => plan.id === job.pmPlan)?.label
+                    : `${PM_PLANS.find((plan) => plan.id === job.pmPlan)?.label} · ${money(pmPrice(job.pmPlan))}`
+                  : customerView
+                    ? "Planned maintenance"
+                    : "No PM price set"}
+              </p>
+            ) : (
+              <label className="mt-3 block">
+                <span className="mb-1 block text-sm font-medium text-ink">Type and price</span>
+                <select
+                  value={job.pmPlan ?? ""}
+                  onChange={(event) => updateJob(job.id, { pmPlan: (event.target.value || null) as PmPlan | null })}
+                  className={`min-h-11 w-full rounded-sm border border-line px-3 text-base text-ink ${job.pmPlan ? "bg-surface" : "bg-required"}`}
+                >
+                  <option value="">Choose</option>
+                  {PM_PLANS.map((plan) => (
+                    <option key={plan.id} value={plan.id}>
+                      {plan.label} ${plan.price}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </section>
+        ) : null}
+
+        {started ? (
+          <section className="mt-5 border-t border-line pt-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg font-medium">Labor</h2>
+              {!summary ? (
+                <button type="button" className="no-print min-h-11 text-sm font-medium text-ink" onClick={() => addLabor(job.id)}>
+                  Add labor
+                </button>
+              ) : null}
+            </div>
+            {job.labor.length === 0 ? <p className="mt-2 text-sm text-muted">No labor yet.</p> : null}
+            <div className="mt-2 grid gap-4">
+              {job.labor.map((line) => (
+                <div key={line.id} className="grid min-w-0 gap-2 border-t border-line pt-3 first:border-t-0 first:pt-0">
+                  {summary ? (
+                    <div className="grid min-w-0 gap-1 text-sm text-ink">
+                      <p className="whitespace-pre-wrap wrap-anywhere">{line.description.trim() || "Labor"}</p>
+                      {customerView ? null : (
+                        <p className="flex items-baseline justify-between gap-2">
+                          <span>
+                            {line.hours} hr × {money(line.rate)} — {money(laborAmount(line))}
+                          </span>
+                          <AddedBy code={line.addedBy} />
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <TextArea
+                        aria-label="What was done this visit"
+                        placeholder="What was done this visit"
+                        value={line.description}
+                        onChange={(event) => updateLabor(job.id, line.id, { description: event.target.value })}
+                      />
+                      <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
+                        <NumberField label="Hours" value={line.hours} max={1000} onCommit={(hours) => updateLabor(job.id, line.id, { hours })} />
+                        <NumberField label="Rate" value={line.rate} onCommit={(rate) => updateLabor(job.id, line.id, { rate })} />
+                        <div className="flex items-center gap-2">
+                          <AddedBy code={line.addedBy} />
+                          <button type="button" className="no-print inline-flex min-h-11 items-center text-muted" aria-label="Remove labor" onClick={() => removeLabor(job.id, line.id)}>
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {started ? (
+          <section className="mt-5 border-t border-line pt-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg font-medium">Parts</h2>
+              {!summary ? (
+                <button type="button" className="no-print min-h-11 text-sm font-medium text-ink" onClick={() => addPart(job.id)}>
+                  Add part
+                </button>
+              ) : null}
+            </div>
+            {job.parts.length === 0 ? <p className="mt-2 text-sm text-muted">No parts yet.</p> : null}
+            <div className="mt-2 grid gap-3">
+              {job.parts.map((line) => {
+                const blankPrice = line.price <= 0 && (line.description.trim() || line.partNumber.trim());
+                return (
+                  <div key={line.id} className={`grid gap-2 rounded-lg p-2 ${blankPrice && !customerView ? "needs-price bg-check" : ""}`}>
+                    {summary ? (
+                      <p className="flex min-w-0 items-baseline justify-between gap-2 text-sm text-ink">
+                        <span className="min-w-0 wrap-anywhere">
+                          {[line.partNumber.trim(), line.description.trim()].filter(Boolean).join(" ") || "Part"} — {line.qty}
+                          {customerView ? "" : ` × ${money(line.price)} — ${money(partAmount(line))}`}
+                        </span>
+                        {customerView ? null : <AddedBy code={line.addedBy} />}
+                      </p>
+                    ) : (
+                      <>
+                        <div className="flex items-center gap-2">
+                          <TextInput className="min-w-0 flex-1" aria-label="Part number" placeholder="Part number" value={line.partNumber} onChange={(event) => updatePart(job.id, line.id, { partNumber: event.target.value })} />
+                          <AddedBy code={line.addedBy} />
+                        </div>
+                        <TextInput aria-label="Part description" placeholder="Part description" value={line.description} onChange={(event) => updatePart(job.id, line.id, { description: event.target.value })} />
+                        <div className={`grid gap-2 ${editor ? "grid-cols-[1fr_1fr_auto]" : "grid-cols-[1fr_auto]"}`}>
+                          <NumberField label="Quantity" value={line.qty} onCommit={(qty) => updatePart(job.id, line.id, { qty })} />
+                          {editor ? <NumberField label="Price" value={line.price} required={Boolean(blankPrice)} onCommit={(price) => updatePart(job.id, line.id, { price })} /> : null}
+                          <button type="button" className="no-print inline-flex min-h-11 items-center text-muted" aria-label="Remove part" onClick={() => removePart(job.id, line.id)}>
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                        {!editor ? <p className="text-sm text-muted">{blankPrice ? "No price yet" : `Price ${money(line.price)}`}</p> : null}
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
+
+        {started ? (
+          <section className="mt-5 border-t border-line pt-4 text-sm">
+            {!summary ? (
+              <Field label="Tax percent">
+                <NumberField label="Tax percent" value={job.taxPercent} max={100} onCommit={(taxPercent) => updateJob(job.id, { taxPercent })} />
+              </Field>
+            ) : null}
+            {job.workNotes.trim() || !summary ? (
+              <div className="mt-3">
+                {summary ? (
+                  job.workNotes.trim() ? (
+                    <>
+                      <p className="font-medium text-ink">Work performed</p>
+                      <p className="whitespace-pre-wrap wrap-anywhere text-ink">{job.workNotes}</p>
+                    </>
+                  ) : null
+                ) : (
+                  <Field label="Work performed">
+                    <TextArea value={job.workNotes} onChange={(event) => updateJob(job.id, { workNotes: event.target.value })} />
+                  </Field>
+                )}
+              </div>
+            ) : null}
+            {job.orderType === "pm" && job.pmPlan ? (
+              <PmList
+                plan={job.pmPlan}
+                checks={job.pmChecks[job.pmPlan] ?? {}}
+                locked={summary}
+                onChange={(item, next) =>
+                  updateJob(job.id, {
+                    pmChecks: {
+                      ...job.pmChecks,
+                      [job.pmPlan!]: { ...(job.pmChecks[job.pmPlan!] ?? {}), [item]: next },
+                    },
+                  })
+                }
+              />
+            ) : null}
+            {customerView ? null : (
+            <div className="mt-4 grid gap-1 text-right">
+              <p>Labor {money(bill.labor)}</p>
+              {bill.pm > 0 ? <p>PM {money(bill.pm)}</p> : null}
+              <p>Parts {money(bill.parts)}</p>
+              <p>Tax {money(bill.tax)}</p>
+              <p className="text-base font-medium text-ink">Total {money(bill.total)}</p>
+            </div>
+            )}
+          </section>
+        ) : null}
+
+        {job.signature ? (
+          <section className="mt-5 border-t border-line pt-4">
+            {job.signature?.startsWith("data:image/") ? (
+              <img src={job.signature} alt="Customer signature" className="h-24 w-full object-contain" />
+            ) : null}
+            {job.signerName.trim() ? <p className="text-sm text-ink">Signed by {job.signerName}</p> : null}
+            {job.signedAt ? <p className="text-sm text-muted">{timeLabel(job.signedAt)}</p> : null}
+            {!locked && needsPrice && !customerView ? <p className="mt-2 text-sm text-muted">Signed. Waiting on part prices before this can close.</p> : null}
+          </section>
+        ) : null}
+      </article>
+
+      <div className="no-print mt-4 grid gap-3">
+        {customerView ? (
+          <>
+            <section className="rounded-xl border border-line bg-surface p-4">
+              <h2 className="text-lg font-medium text-ink">Signature</h2>
+              <p className="mt-1 text-sm text-muted">Review the work above, then sign.</p>
+              <div className="mt-3">
+                <SignaturePad onChange={setSignature} />
+              </div>
+              <div className="mt-3">
+                <Field label="Name of person signing" required>
+                  <TextInput value={signerName} required onChange={(event) => setSignerName(event.target.value)} />
+                </Field>
+              </div>
+              {signError ? <p className="mt-2 text-sm text-danger">{signError}</p> : null}
+              <Button className="mt-3 w-full" onClick={() => void sign()}>
+                Sign
+              </Button>
+            </section>
+            <Button variant="secondary" className="w-full" onClick={() => setCustomerView(false)}>
+              Back to editing
+            </Button>
+          </>
+        ) : (
+          <>
+        {!started ? (
+          <Button className="w-full" onClick={() => startJob(job.id)}>
+            Start job
+          </Button>
+        ) : null}
+        {started && !locked && !job.signature ? (
+          <Button className="w-full" onClick={() => setCustomerView(true)}>
+            Show customer
+          </Button>
+        ) : null}
+        {started && !locked && job.signature ? (
+          <section className="rounded-xl border border-line bg-surface p-4">
+            <h2 className="text-lg font-medium text-ink">Close invoice</h2>
+            {needsPrice ? (
+              <p className="mt-1 text-sm text-muted">
+                {editor ? "A part still needs a price. Add the prices, then close this." : "A part still needs a price. The office adds the prices and closes this."}
+              </p>
+            ) : editor ? (
+              <>
+                <p className="mt-1 text-sm text-muted">The customer has signed. Close it when the prices look right.</p>
+                <Button className="mt-3 w-full" onClick={() => closeJob(job.id)}>
+                  Close invoice
+                </Button>
+              </>
+            ) : (
+              <p className="mt-1 text-sm text-muted">The customer has signed. The office closes this invoice.</p>
+            )}
+          </section>
+        ) : null}
+        {locked && editor ? (
+          <Button variant="secondary" className="w-full" onClick={() => reopenJob(job.id)}>
+            Reopen
+          </Button>
+        ) : null}
+        <Button
+          variant="secondary"
+          className="w-full"
+          onClick={() => {
+            const text = invoicePlainText(job, settings);
+            if (navigator.share) void navigator.share({ title: invoiceLabel(job.number, job.creatorInitials), text }).catch(() => undefined);
+            else void navigator.clipboard.writeText(text);
+          }}
+        >
+          Share invoice text
+        </Button>
+        {role === "owner" || role === "dispatcher" ? (
+        <Button
+          variant="ghost"
+          className="w-full text-danger"
+          onClick={() => {
+            if (!window.confirm("Delete this work order?")) return;
+            deleteJob(job.id);
+            void navigate({ to: "/", search: { tab: from, order: null } });
+          }}
+        >
+          Delete work order
+        </Button>
+        ) : null}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PmList({
+  plan,
+  checks,
+  locked,
+  onChange,
+}: {
+  plan: PmPlan;
+  checks: Record<string, PmCheck>;
+  locked: boolean;
+  onChange: (item: string, next: PmCheck) => void;
+}) {
+  return (
+    <div className="mt-4 grid gap-3">
+      {PM_LISTS[plan].map((item) => {
+        const check = checks[item] ?? { status: null, note: "" };
+        return (
+          <div key={item} className="rounded-lg border border-line p-3">
+            <p className="text-sm font-medium text-ink">{item}</p>
+            {locked ? (
+              <p className="mt-1 text-sm text-muted">
+                {PM_CHECK_OPTIONS.find((option) => option.id === check.status)?.label ?? "Not marked"}
+                {check.note ? ` · ${check.note}` : ""}
+              </p>
+            ) : (
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                {PM_CHECK_OPTIONS.map((option) => (
+                  <label key={option.id} className="inline-flex min-h-11 items-center gap-2 text-sm text-ink">
+                    <input
+                      type="checkbox"
+                      checked={check.status === option.id}
+                      onChange={() =>
+                        onChange(item, {
+                          status: check.status === option.id ? null : (option.id as PmCheckStatus),
+                          note: check.note,
+                        })
+                      }
+                    />
+                    {option.label}
+                  </label>
+                ))}
+                <input
+                  value={check.note}
+                  placeholder="Note"
+                  maxLength={160}
+                  aria-label={`${item} note`}
+                  onChange={(event) => onChange(item, { status: check.status, note: event.target.value })}
+                  className="min-h-11 min-w-28 flex-1 rounded-sm border border-line bg-surface px-3 text-base text-ink"
+                />
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function AddedBy({ code }: { code: string }) {
+  const who = lineCode(code);
+  if (!who) return null;
+  return (
+    <span title={`Added by ${who}`} className="shrink-0 rounded-sm bg-bg px-1.5 py-0.5 text-xs font-medium tracking-wide text-muted">
+      {who}
+    </span>
+  );
+}

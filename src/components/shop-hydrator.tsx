@@ -270,11 +270,15 @@ export function SignInPanel() {
           {mode === "up" ? "Already have a shop login" : "Create a shop login"}
         </button>
       </form>
-      <button type="button" className="text-sm font-medium text-ink underline" onClick={() => enterDemo()}>
-        Try the demo
-      </button>
-      <p className="text-xs text-muted">No login. It runs on this phone and does not open the real shop.</p>
       </div>
+      <button
+        type="button"
+        className="fixed right-4 z-20 text-xs text-muted"
+        style={{ bottom: "max(1rem, env(safe-area-inset-bottom))" }}
+        onClick={() => enterDemo()}
+      >
+        Demo
+      </button>
     </>
   );
 }

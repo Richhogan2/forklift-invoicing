@@ -37,6 +37,7 @@ import { SettingsButton } from "@/components/settings-dialog";
 import { TechDesk } from "@/components/tech-desk";
 import { UserButton } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
+import { isDemo } from "@/lib/shop/demo";
 import { useShop } from "@/lib/shop/store";
 import { HOME_SECTIONS, HOME_TABS, type HomeTab } from "@/lib/shop/types";
 
@@ -78,7 +79,10 @@ function Panel({ tab, order }: { tab: HomeTab; order: string | null }) {
   if (tab === "find-truck") return <FindTruck />;
   if (tab === "service-area") return <ServiceArea />;
   if (tab === "customer-map") return <CustomerMap />;
-  if (tab === "send-qb") return <SendToQb />;
+  if (tab === "send-qb") {
+    if (isDemo()) return <p className="mt-5 text-sm text-muted">QuickBooks is turned off in the demo.</p>;
+    return <SendToQb />;
+  }
   if (tab === "financials") return <Financials />;
   if (tab === "decisions") return <Decisions />;
   if (tab === "planned-maintenance") return <PlannedMaintenance />;
@@ -94,7 +98,8 @@ export function DeskHome({ tab, order }: { tab: HomeTab | null; order: string | 
   const decisions = useShop((state) => state.decisions);
   const jobs = useShop((state) => state.jobs);
   const shopName = useShop((state) => state.settings.shopName);
-  const open = !isPending && !!user && ready && !!shopId;
+  const demo = isDemo();
+  const open = demo ? ready && !!shopId : !isPending && !!user && ready && !!shopId;
   const fresh = jobs.filter((job) => job.status === "new").length;
   const waiting = jobs.filter((job) => job.status === "pending").length;
   useEffect(() => {

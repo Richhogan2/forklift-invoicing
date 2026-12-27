@@ -1,0 +1,1151 @@
+import { create } from "zustand";
+import {
+  addLabor as addLaborFn,
+  addPart as addPartFn,
+  completeJob as completeJobFn,
+  closeJob as closeJobFn,
+  createJob as createJobFn,
+  createCompany as createCompanyFn,
+  createPartsOrder as createPartsOrderFn,
+  createPurchaseOrder as createPurchaseOrderFn,
+  createShop as createShopFn,
+  deleteJob as deleteJobFn,
+  getBoard,
+  joinShop as joinShopFn,
+  markQuickBooksSent as markQuickBooksSentFn,
+  removeLabor as removeLaborFn,
+  removeMember as removeMemberFn,
+  removePart as removePartFn,
+  reopenJob as reopenJobFn,
+  resetInvite as resetInviteFn,
+  restoreBackup as restoreBackupFn,
+  saveJob,
+  saveLabor,
+  saveOfflineJob as saveOfflineJobFn,
+  saveOfflinePurchaseOrder as saveOfflinePurchaseOrderFn,
+  savePart,
+  savePartsOrder as savePartsOrderFn,
+  savePurchaseOrder as savePurchaseOrderFn,
+  saveSettings,
+  saveWorkNotes as saveWorkNotesFn,
+  setIntakeStatus as setIntakeStatusFn,
+  setMemberCode as setMemberCodeFn,
+  setMemberRole as setMemberRoleFn,
+  startJob as startJobFn,
+  acknowledgeDecision as acknowledgeDecisionFn,
+  dismissDecision as dismissDecisionFn,
+  myResolutions as myResolutionsFn,
+  reportDecision as reportDecisionFn,
+  resolveDecision as resolveDecisionFn,
+  type ShopBoard,
+  type ShopMember,
+  type ShopRole,
+} from "@/lib/shop/api";
+import type {
+  Company,
+  Job,
+  LaborLine,
+  NewCompanyInput,
+  NewJobInput,
+  NewPartsOrderInput,
+  NewPoInput,
+  PartLine,
+  PartsOrder,
+  ShopDecision,
+  PurchaseOrder,
+  ShopSettings,
+} from "@/lib/shop/types";
+import type { ShopBackup } from "@/lib/shop/backup";
+import { personInitials, lineCode, setActivePrefix } from "@/lib/shop/prefix";
+import { addOp, readCache, readConflicts, readQueue, takeLocalNumber, writeCache, writeConflicts, writeQueue } from "@/lib/shop/offline-db";
+import { unpricedPartCount } from "@/lib/shop/books";
+import { browserOnline, decide, decisionView, isOfflineError, mergeJobs, mergeOrders, queueAfterSend, releaseSend, type QueuedOp, type SyncConflict } from "@/lib/shop/offline";
+
+type JobPatch = Partial<
+  Pick<
+    Job,
+    | "customerName"
+    | "company"
+    | "phone"
+    | "email"
+    | "street"
+    | "state"
+    | "zip"
+    | "contactPhone"
+    | "truckMake"
+    | "truckModel"
+    | "truckSerial"
+    | "truckSubId"
+    | "truckMast"
+    | "truckEngineMake"
+    | "truckEngineSize"
+    | "orderType"
+    | "pmPlan"
+    | "pmChecks"
+    | "description"
+    | "workNotes"
+    | "taxPercent"
+  >
+>;
+
+type ShopState = {
+  ready: boolean;
+  shopId: string | null;
+  role: ShopRole;
+  shortCode: string;
+  members: ShopMember[];
+  inviteCode: string;
+  error: string | null;
+  settings: ShopSettings;
+  jobs: Job[];
+  purchaseOrders: PurchaseOrder[];
+  companies: Company[];
+  partsOrders: PartsOrder[];
+  userId: string;
+  userName: string;
+  userEmail: string;
+  offline: boolean;
+  syncing: boolean;
+  pendingSync: number;
+  conflicts: SyncConflict[];
+  decisions: ShopDecision[];
+  refresh: (force?: boolean) => Promise<void>;
+  createShop: (name: string) => Promise<void>;
+  joinShop: (code: string) => Promise<void>;
+  createJob: (input: NewJobInput) => Promise<Job>;
+  createCompany: (input: NewCompanyInput) => Promise<Company>;
+  createPartsOrder: (input: NewPartsOrderInput) => Promise<PartsOrder>;
+  savePartsOrder: (order: PartsOrder) => Promise<PartsOrder>;
+  markQuickBooksSent: (jobs: { id: string; hash: string }[], partsOrders: { id: string; hash: string }[]) => Promise<void>;
+  updateJob: (id: string, patch: JobPatch) => void;
+  setIntakeStatus: (id: string, status: "new" | "pending") => void;
+  startJob: (id: string) => void;
+  addLabor: (id: string) => void;
+  addPart: (id: string) => void;
+  updateLabor: (jobId: string, lineId: string, patch: Partial<Pick<LaborLine, "description" | "hours" | "rate">>) => void;
+  updatePart: (jobId: string, lineId: string, patch: Partial<Pick<PartLine, "partNumber" | "description" | "qty" | "price">>) => void;
+  removeLabor: (jobId: string, lineId: string) => void;
+  removePart: (jobId: string, lineId: string) => void;
+  completeJob: (id: string, signature: string, signerName: string) => Promise<Job | null>;
+  closeJob: (id: string) => void;
+  reopenJob: (id: string) => void;
+  deleteJob: (id: string) => void;
+  createPurchaseOrder: (input: NewPoInput) => Promise<PurchaseOrder>;
+  savePurchaseOrder: (po: PurchaseOrder) => Promise<void>;
+  restoreBackup: (backup: ShopBackup) => Promise<void>;
+  resetInvite: () => Promise<void>;
+  removeMember: (userId: string) => Promise<void>;
+  setMemberRole: (userId: string, role: ShopRole) => Promise<void>;
+  setMemberCode: (userId: string, code: string) => Promise<void>;
+  resolveDecision: (id: string, choice: "phone" | "shop") => Promise<void>;
+  clearSession: () => void;
+  updateSettings: (patch: Partial<Omit<ShopSettings, "nextNumber" | "nextPo">>) => void;
+  keepMine: (conflictId: string) => Promise<void>;
+  useShopCopy: (conflictId: string) => Promise<void>;
+};
+
+const defaultSettings: ShopSettings = {
+  shopName: "",
+  shopPhone: "",
+  shopEmail: "",
+  laborRate: 135,
+  taxPercent: 0,
+  nextNumber: 1001,
+  nextPo: 1050,
+  docPrefix: "",
+};
+
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+const pendingSaves = new Map<string, () => Promise<void>>();
+const noteBases = new Map<string, string>();
+function actorCode(state: { shortCode: string; userName: string; userEmail: string }): string {
+  return lineCode(state.shortCode || personInitials(state.userName, state.userEmail));
+}
+const laborBases = new Map<string, LaborLine | null>();
+const partBases = new Map<string, PartLine | null>();
+
+function editing(): boolean {
+  const el = document.activeElement;
+  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
+}
+
+function schedule(key: string, fn: () => Promise<void>) {
+  pendingSaves.set(key, fn);
+  const existing = timers.get(key);
+  if (existing) clearTimeout(existing);
+  timers.set(
+    key,
+    setTimeout(() => {
+      timers.delete(key);
+      pendingSaves.delete(key);
+      void fn().catch((error) => {
+        if (!isOfflineError(error)) void useShop.getState().refresh(true);
+      });
+    }, 400),
+  );
+}
+
+async function flushPending() {
+  const fns = [...pendingSaves.values()];
+  for (const timer of timers.values()) clearTimeout(timer);
+  timers.clear();
+  pendingSaves.clear();
+  await Promise.all(fns.map((fn) => fn()));
+}
+
+function applyBoard(board: ShopBoard): Pick<ShopState, "ready" | "shopId" | "role" | "shortCode" | "members" | "inviteCode" | "settings" | "jobs" | "purchaseOrders" | "companies" | "partsOrders" | "decisions" | "error"> {
+  const docPrefix = board.shop?.docPrefix ?? "";
+  setActivePrefix(docPrefix);
+  if (!board.shop) {
+    return {
+      ready: true,
+      shopId: null,
+      role: "tech",
+      shortCode: "",
+      members: [],
+      inviteCode: "",
+      settings: defaultSettings,
+      jobs: [],
+      purchaseOrders: [],
+      companies: [],
+      partsOrders: [],
+      decisions: [],
+      error: null,
+    };
+  }
+  return {
+    ready: true,
+    shopId: board.shop.id,
+    role: board.role,
+    shortCode: board.shortCode,
+    members: board.members,
+    inviteCode: board.shop.inviteCode,
+    settings: {
+      shopName: board.shop.shopName,
+      shopPhone: board.shop.shopPhone,
+      shopEmail: board.shop.shopEmail,
+      laborRate: board.shop.laborRate,
+      taxPercent: board.shop.taxPercent,
+      nextNumber: board.shop.nextNumber,
+      nextPo: board.shop.nextPo,
+      docPrefix,
+    },
+    jobs: board.jobs,
+    purchaseOrders: board.purchaseOrders,
+    companies: board.companies,
+    partsOrders: board.partsOrders,
+    decisions: board.decisions,
+    error: null,
+  };
+}
+
+function mapJob(jobs: Job[], id: string, fn: (job: Job) => Job): Job[] {
+  return jobs.map((job) => (job.id === id ? fn(job) : job));
+}
+
+function message(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : "Could not save.";
+}
+
+function needOnline(): boolean {
+  if (browserOnline()) return true;
+  useShop.setState({ offline: true, error: "That needs a connection." });
+  return false;
+}
+
+function mineQueue(queue: QueuedOp[]): QueuedOp[] {
+  const userId = useShop.getState().userId;
+  return queue.filter((op) => !op.userId || op.userId === userId);
+}
+
+function mineConflicts(conflicts: SyncConflict[]): SyncConflict[] {
+  const userId = useShop.getState().userId;
+  return conflicts.filter((item) => !item.userId || item.userId === userId);
+}
+
+async function writeMineConflicts(conflicts: SyncConflict[]): Promise<void> {
+  const userId = useShop.getState().userId;
+  const others = (await readConflicts()).filter((item) => item.userId && item.userId !== userId);
+  await writeConflicts([...others, ...conflicts.map((item) => ({ ...item, userId }))]);
+}
+
+async function queueOp(op: QueuedOp): Promise<void> {
+  await addOp({ ...op, userId: useShop.getState().userId });
+}
+
+function conflictFor(conflicts: SyncConflict[], op: QueuedOp, messageText: string, canKeep: boolean, reported: boolean): SyncConflict[] {
+  const field = op.kind === "notes" ? "notes" : op.kind === "signature" ? "signature" : op.kind.startsWith("part") ? "part" : "labor";
+  const existing = conflicts.find((item) => item.opId === op.id);
+  const next: SyncConflict = {
+    id: existing?.id ?? crypto.randomUUID(),
+    opId: op.id,
+    jobId: op.jobId,
+    userId: useShop.getState().userId,
+    field,
+    message: messageText,
+    canKeep,
+    reported,
+  };
+  return [...conflicts.filter((item) => item.opId !== op.id), next];
+}
+
+async function runQueued(op: QueuedOp): Promise<string | null> {
+  if (op.kind === "start") {
+    await startJobFn({ data: { id: op.jobId, lineId: op.lineId } });
+    return null;
+  }
+  if (op.kind === "labor-add") {
+    const result = await addLaborFn({ data: { jobId: op.jobId, lineId: op.lineId } });
+    return result.ok ? null : result.conflict;
+  }
+  if (op.kind === "part-add") {
+    const result = await addPartFn({ data: { jobId: op.jobId, lineId: op.lineId } });
+    return result.ok ? null : result.conflict;
+  }
+  if (op.kind === "labor-save") {
+    const result = await saveLabor({ data: { jobId: op.jobId, line: op.line } });
+    return result.ok ? null : result.conflict;
+  }
+  if (op.kind === "part-save") {
+    const result = await savePart({ data: { jobId: op.jobId, line: op.line } });
+    return result.ok ? null : result.conflict;
+  }
+  if (op.kind === "labor-remove") {
+    await removeLaborFn({ data: { jobId: op.jobId, lineId: op.lineId } });
+    return null;
+  }
+  if (op.kind === "part-remove") {
+    await removePartFn({ data: { jobId: op.jobId, lineId: op.lineId } });
+    return null;
+  }
+  if (op.kind === "job-create") {
+    const saved = await saveOfflineJobFn({ data: op.job });
+    if (saved.number !== op.job.number) {
+      useShop.setState((state) => ({
+        jobs: state.jobs.map((job) => (job.id === saved.id ? { ...job, number: saved.number } : job)),
+      }));
+    }
+    return null;
+  }
+  if (op.kind === "po-create") {
+    const saved = await saveOfflinePurchaseOrderFn({ data: op.po });
+    useShop.setState((state) => ({
+      purchaseOrders: state.purchaseOrders.map((order) =>
+        order.id === saved.id ? { ...order, number: saved.number, log: saved.log } : order,
+      ),
+    }));
+    return null;
+  }
+  if (op.kind === "notes") {
+    const result = await saveWorkNotesFn({ data: { id: op.jobId, workNotes: op.workNotes, base: op.base, force: op.force === true } });
+    return result.ok ? null : result.conflict;
+  }
+  try {
+    await completeJobFn({ data: { id: op.jobId, signature: op.signature, signerName: op.signerName } });
+    return null;
+  } catch (error) {
+    const text = message(error);
+    if (text.includes("Already signed")) return `${text} Your signature is still on this phone.`;
+    throw error;
+  }
+}
+
+let flushing: Promise<void> | null = null;
+
+async function applyOwnerChoices(): Promise<void> {
+  const choices = await myResolutionsFn();
+  if (choices.length === 0) return;
+  let queue = await readQueue();
+  let conflicts = mineConflicts(await readConflicts());
+  for (const choice of choices) {
+    queue = queue.filter((op) => op.id !== choice.opId);
+    conflicts = conflicts.filter((item) => item.opId !== choice.opId);
+    await acknowledgeDecisionFn({ data: choice.id });
+  }
+  await writeQueue(queue);
+  await writeMineConflicts(conflicts);
+}
+
+async function flushFieldQueue(): Promise<void> {
+  if (!browserOnline()) {
+    useShop.setState({ offline: true, syncing: false });
+    return;
+  }
+  if (flushing) return flushing;
+  flushing = (async () => {
+    useShop.setState({ syncing: true, offline: false });
+    try {
+      await applyOwnerChoices();
+    } catch (error) {
+      if (isOfflineError(error)) {
+        useShop.setState({ offline: true, syncing: false });
+        return;
+      }
+    }
+    let conflicts = mineConflicts(await readConflicts());
+    for (const op of mineQueue(await readQueue())) {
+      const queue = mineQueue(await readQueue());
+      if (!queue.some((item) => item.id === op.id)) continue;
+      conflicts = mineConflicts(await readConflicts());
+      if (conflicts.some((item) => item.opId === op.id && item.reported)) continue;
+      let board: ShopBoard;
+      try {
+        board = await getBoard();
+      } catch (error) {
+        if (isOfflineError(error)) {
+          useShop.setState({ offline: true, syncing: false, pendingSync: queue.length, conflicts });
+          return;
+        }
+        if (/join a shop/i.test(message(error))) {
+          useShop.setState({
+            syncing: false,
+            pendingSync: queue.length,
+            conflicts,
+            error: "You're no longer in this shop. Changes stay on this phone until the owner adds you back.",
+          });
+          return;
+        }
+        throw error;
+      }
+      const step = decide(op, board.jobs.find((item) => item.id === op.jobId), queue);
+      if (step.type === "wait") continue;
+      if (step.type === "drop") {
+        await writeQueue((await readQueue()).filter((item) => item.id !== op.id));
+        conflicts = conflicts.filter((item) => item.opId !== op.id);
+        await writeMineConflicts(conflicts);
+        continue;
+      }
+      if (step.type === "conflict") {
+        const existing = conflicts.find((item) => item.opId === op.id);
+        let reported = existing?.reported === true;
+        if (!reported) {
+          try {
+            await reportDecisionFn({ data: decisionView(op, board.jobs.find((item) => item.id === op.jobId), step.message, step.canKeep) });
+            reported = true;
+          } catch (error) {
+            if (isOfflineError(error)) {
+              useShop.setState({ offline: true, syncing: false, pendingSync: queue.length, conflicts });
+              return;
+            }
+          }
+        }
+        conflicts = conflictFor(conflicts, op, step.message, step.canKeep, reported);
+        await writeMineConflicts(conflicts);
+        continue;
+      }
+      try {
+        await writeQueue((await readQueue()).map((item) => (item.id === op.id ? { ...item, sending: true } : item)));
+        const sent = { ...op, sending: true };
+        const blocked = await runQueued(sent);
+        if (blocked) {
+          await writeQueue(releaseSend(await readQueue(), op.id));
+          const canKeep = blocked.includes("still on this phone");
+          let reported = false;
+          try {
+            await reportDecisionFn({ data: decisionView(op, board.jobs.find((item) => item.id === op.jobId), blocked, canKeep) });
+            reported = true;
+          } catch (error) {
+            if (isOfflineError(error)) {
+              useShop.setState({ offline: true, syncing: false, pendingSync: queue.length, conflicts });
+              return;
+            }
+          }
+          conflicts = conflictFor(conflicts, op, blocked, canKeep, reported);
+          await writeMineConflicts(conflicts);
+          continue;
+        }
+        const settled = queueAfterSend(await readQueue(), sent);
+        await writeQueue(settled);
+        const kept = settled.some((item) => item.id === op.id);
+        if (!kept) {
+          conflicts = conflicts.filter((item) => item.opId !== op.id);
+          await writeMineConflicts(conflicts);
+          if (op.kind === "notes") noteBases.delete(op.jobId);
+          if (op.kind === "labor-save" || op.kind === "labor-remove") laborBases.delete(op.lineId);
+          if (op.kind === "part-save" || op.kind === "part-remove") partBases.delete(op.lineId);
+        }
+      } catch (error) {
+        await writeQueue(releaseSend(await readQueue(), op.id));
+        if (isOfflineError(error)) {
+          useShop.setState({ offline: true, syncing: false, pendingSync: queue.length, conflicts });
+          return;
+        }
+        if (/join a shop/i.test(message(error))) {
+          useShop.setState({
+            syncing: false,
+            pendingSync: queue.length,
+            conflicts,
+            error: "You're no longer in this shop. Changes stay on this phone until the owner adds you back.",
+          });
+          return;
+        }
+        conflicts = conflictFor(conflicts, op, message(error), false, false);
+        await writeMineConflicts(conflicts);
+      }
+    }
+    const pending = mineQueue(await readQueue()).length;
+    useShop.setState({ syncing: false, offline: false, pendingSync: pending, conflicts: mineConflicts(await readConflicts()) });
+  })().finally(() => {
+    flushing = null;
+  });
+  return flushing;
+}
+
+async function persistLocal(): Promise<void> {
+  const state = useShop.getState();
+  const queue = mineQueue(await readQueue());
+  const conflicts = mineConflicts(await readConflicts());
+  if (state.userId && state.shopId) {
+    await writeCache({
+      userId: state.userId,
+      shopId: state.shopId,
+      role: state.role,
+      settings: state.settings,
+      jobs: state.jobs.filter((job) => job.status !== "completed" || queue.some((op) => op.jobId === job.id)),
+      purchaseOrders: state.purchaseOrders,
+    });
+  }
+  useShop.setState({ pendingSync: queue.length, conflicts, offline: !browserOnline(), syncing: false });
+}
+
+async function restoreOffline(): Promise<void> {
+  const state = useShop.getState();
+  const cache = await readCache();
+  const queue = mineQueue(await readQueue());
+  const conflicts = mineConflicts(await readConflicts());
+  if (!cache || cache.userId !== state.userId) {
+    useShop.setState({ ready: true, offline: true, syncing: false, pendingSync: queue.length, conflicts });
+    return;
+  }
+  setActivePrefix(cache.settings.docPrefix);
+  const memoryJobs = state.jobs.length ? state.jobs : cache.jobs;
+  useShop.setState({
+    ready: true,
+    shopId: cache.shopId,
+    role: cache.role,
+    settings: cache.settings,
+    jobs: mergeJobs(cache.jobs, memoryJobs, queue),
+    purchaseOrders: mergeOrders(cache.purchaseOrders ?? [], state.purchaseOrders, queue),
+    offline: true,
+    syncing: false,
+    pendingSync: queue.length,
+    conflicts,
+    error: null,
+  });
+}
+
+export const useShop = create<ShopState>((set, get) => ({
+  ready: false,
+  shopId: null,
+  role: "tech",
+  shortCode: "",
+  members: [],
+  inviteCode: "",
+  error: null,
+  settings: defaultSettings,
+  jobs: [],
+  purchaseOrders: [],
+  companies: [],
+  partsOrders: [],
+  userId: "",
+  userName: "",
+  userEmail: "",
+  offline: false,
+  syncing: false,
+  pendingSync: 0,
+  conflicts: [],
+  decisions: [],
+
+  refresh: async (force = false) => {
+    if (!force && (editing() || pendingSaves.size > 0)) return;
+    if (!browserOnline()) {
+      await restoreOffline();
+      return;
+    }
+    try {
+      await flushFieldQueue();
+      const board = await getBoard();
+      if (!force && (editing() || pendingSaves.size > 0)) return;
+      const queue = mineQueue(await readQueue());
+      const cache = await readCache();
+      const localJobs = get().jobs.length > 0 ? get().jobs : cache && cache.userId === get().userId ? cache.jobs : [];
+      const merged = mergeJobs(board.jobs, localJobs, queue);
+      const localOrders = get().purchaseOrders.length > 0 ? get().purchaseOrders : (cache?.purchaseOrders ?? []);
+      const orders = mergeOrders(board.purchaseOrders, localOrders, queue);
+      const next = applyBoard({ ...board, jobs: merged, purchaseOrders: orders });
+      const conflicts = mineConflicts(await readConflicts());
+      set({ ...next, offline: false, syncing: false, pendingSync: queue.length, conflicts });
+      if (get().userId && board.shop) {
+        await writeCache({
+          userId: get().userId,
+          shopId: board.shop.id,
+          role: next.role,
+          settings: next.settings,
+          jobs: merged.filter((job) => job.status !== "completed" || queue.some((op) => op.jobId === job.id)),
+          purchaseOrders: orders,
+        });
+      }
+    } catch (error) {
+      if (isOfflineError(error)) {
+        await restoreOffline();
+        return;
+      }
+      const text = message(error);
+      const noisy = text.includes("content-type") || text.startsWith("Invariant failed");
+      if (/join a shop/i.test(text)) {
+        set({
+          ready: true,
+          syncing: false,
+          error: "You're no longer in this shop. Changes stay on this phone until the owner adds you back.",
+        });
+        return;
+      }
+      if (get().shopId) {
+        set({ ready: true, error: noisy ? null : text, syncing: false });
+        return;
+      }
+      set({ ready: true, error: noisy ? "Couldn't load the shop. Try again." : text, syncing: false });
+    }
+  },
+
+  createShop: async (name) => {
+    if (!needOnline()) throw new Error("That needs a connection.");
+    const board = await createShopFn({ data: name });
+    set(applyBoard(board));
+  },
+
+  joinShop: async (code) => {
+    if (!needOnline()) throw new Error("That needs a connection.");
+    const board = await joinShopFn({ data: code });
+    set(applyBoard(board));
+  },
+
+  createJob: async (input) => {
+    if (browserOnline()) {
+      try {
+        const job = await createJobFn({ data: input });
+        set({ jobs: [job, ...get().jobs.filter((item) => item.id !== job.id)], error: null, offline: false });
+        return job;
+      } catch (error) {
+        if (!isOfflineError(error)) throw error;
+      }
+    }
+    const state = get();
+    if (!state.userId || !state.shopId) throw new Error("That needs a connection.");
+    const initials = state.shortCode || personInitials(state.userName, state.userEmail);
+    const number = await takeLocalNumber(state.userId, state.shopId, "job");
+    const job: Job = {
+      id: crypto.randomUUID(),
+      number,
+      creatorInitials: initials,
+      customerName: input.customerName,
+      company: input.company,
+      phone: input.phone,
+      email: input.email,
+      street: input.street,
+      state: input.state,
+      zip: input.zip,
+      contactPhone: input.contactPhone,
+      truckMake: input.truckMake,
+      truckModel: input.truckModel,
+      truckSerial: input.truckSerial,
+      truckSubId: input.truckSubId,
+      truckMast: input.truckMast,
+      truckEngineMake: input.truckEngineMake,
+      truckEngineSize: input.truckEngineSize,
+      orderType: input.orderType === "pm" ? "pm" : "repair",
+      pmPlan: null,
+      pmChecks: {},
+      description: input.description,
+      workNotes: "",
+      status: input.status === "pending" ? "pending" : "new",
+      createdAt: new Date().toISOString(),
+      startedAt: null,
+      completedAt: null,
+      labor: [],
+      parts: [],
+      taxPercent: state.settings.taxPercent,
+      signature: null,
+      signerName: "",
+      signedAt: null,
+      qbSentAt: null,
+      qbSentHash: null,
+      paidAt: null,
+    };
+    set({ jobs: [job, ...state.jobs], offline: true, error: null });
+    await queueOp({ id: crypto.randomUUID(), kind: "job-create", jobId: job.id, job });
+    await flushFieldQueue();
+    await persistLocal();
+    return job;
+  },
+
+  createCompany: async (input) => {
+    if (!needOnline()) throw new Error("That needs a connection.");
+    const company = await createCompanyFn({ data: input });
+    set((state) => ({
+      companies: [...state.companies.filter((item) => item.id !== company.id), company].sort((a, b) => a.name.localeCompare(b.name)),
+      error: null,
+    }));
+    return company;
+  },
+
+  createPartsOrder: async (input) => {
+    if (!needOnline()) throw new Error("That needs a connection.");
+    const order = await createPartsOrderFn({ data: input });
+    set((state) => ({
+      partsOrders: [order, ...state.partsOrders.filter((item) => item.id !== order.id)],
+      error: null,
+    }));
+    return order;
+  },
+
+  savePartsOrder: async (order) => {
+    if (!needOnline()) throw new Error("That needs a connection.");
+    const saved = await savePartsOrderFn({ data: order });
+    set((state) => ({
+      partsOrders: state.partsOrders.map((item) => (item.id === saved.id ? saved : item)),
+      error: null,
+    }));
+    return saved;
+  },
+
+  markQuickBooksSent: async (jobs, partsOrders) => {
+    if (jobs.length === 0 && partsOrders.length === 0) return;
+    if (!needOnline()) return;
+    const sentAt = new Date().toISOString();
+    const jobHashes = new Map(jobs.map((row) => [row.id, row.hash]));
+    const orderHashes = new Map(partsOrders.map((row) => [row.id, row.hash]));
+    set((state) => ({
+      jobs: state.jobs.map((job) => {
+        const hash = jobHashes.get(job.id);
+        return hash ? { ...job, qbSentAt: sentAt, qbSentHash: hash } : job;
+      }),
+      partsOrders: state.partsOrders.map((order) => {
+        const hash = orderHashes.get(order.id);
+        return hash ? { ...order, qbSentAt: sentAt, qbSentHash: hash } : order;
+      }),
+    }));
+    await markQuickBooksSentFn({ data: { jobs, partsOrders } });
+  },
+
+  updateJob: (id, patch) => {
+    const previous = get().jobs.find((item) => item.id === id);
+    if (!previous || previous.status === "completed") return;
+    const { workNotes, ...rest } = patch;
+    const restKeys = Object.entries(rest).filter(([, value]) => value !== undefined);
+    const online = browserOnline();
+    const nextPatch = {
+      ...(workNotes !== undefined ? { workNotes } : {}),
+      ...(online ? Object.fromEntries(restKeys) : {}),
+    };
+    set({
+      jobs: mapJob(get().jobs, id, (job) => ({ ...job, ...nextPatch })),
+      error: restKeys.length > 0 && !online ? "That change needs a connection." : null,
+    });
+    if (workNotes !== undefined) {
+      if (!noteBases.has(id)) noteBases.set(id, previous.workNotes);
+      schedule(`notes:${id}`, async () => {
+        const job = useShop.getState().jobs.find((item) => item.id === id);
+        if (!job) return;
+        const existing = mineQueue(await readQueue()).find((item) => item.kind === "notes" && item.jobId === id);
+        const base = existing && existing.kind === "notes" ? existing.base : (noteBases.get(id) ?? previous.workNotes);
+        await queueOp({ id: crypto.randomUUID(), kind: "notes", jobId: id, workNotes: job.workNotes, base });
+        await flushFieldQueue();
+        await persistLocal();
+      });
+    }
+    if (restKeys.length === 0 || !online) return;
+    schedule(`job:${id}`, async () => {
+      const job = useShop.getState().jobs.find((item) => item.id === id);
+      if (!job || job.status === "completed") return;
+      await saveJob({
+        data: {
+          id: job.id,
+          customerName: job.customerName,
+          company: job.company,
+          phone: job.phone,
+          email: job.email,
+          street: job.street,
+          state: job.state,
+          zip: job.zip,
+          contactPhone: job.contactPhone,
+          truckMake: job.truckMake,
+          truckModel: job.truckModel,
+          truckSerial: job.truckSerial,
+          truckSubId: job.truckSubId,
+          truckMast: job.truckMast,
+          truckEngineMake: job.truckEngineMake,
+          truckEngineSize: job.truckEngineSize,
+          orderType: job.orderType === "pm" ? "pm" : "repair",
+          pmPlan: job.orderType === "pm" ? job.pmPlan : null,
+          pmChecks: job.pmChecks,
+          description: job.description,
+          workNotes: job.workNotes,
+          taxPercent: job.taxPercent,
+        },
+      });
+    });
+  },
+
+  setIntakeStatus: (id, status) => {
+    if (!needOnline()) return;
+    set({
+      jobs: mapJob(get().jobs, id, (job) => (job.startedAt || job.status === "completed" ? job : { ...job, status })),
+    });
+    void setIntakeStatusFn({ data: { id, status } }).catch((error) => {
+      if (!isOfflineError(error)) void get().refresh(true);
+    });
+  },
+
+  startJob: (id) => {
+    const current = get().jobs.find((job) => job.id === id);
+    if (!current || current.startedAt || current.status === "completed") return;
+    const settings = get().settings;
+    const lineId = crypto.randomUUID();
+    set({
+      jobs: mapJob(get().jobs, id, (job) => ({
+        ...job,
+        status: "pending",
+        startedAt: new Date().toISOString(),
+        taxPercent: settings.taxPercent,
+        labor: [{ id: lineId, description: "", hours: 1, rate: settings.laborRate, addedBy: actorCode(get()) }],
+      })),
+    });
+    void queueOp({ id: crypto.randomUUID(), kind: "start", jobId: id, lineId }).then(() => flushFieldQueue()).then(() => persistLocal());
+  },
+
+  addLabor: (id) => {
+    const current = get().jobs.find((job) => job.id === id);
+    if (!current?.startedAt || current.status === "completed") return;
+    const lineId = crypto.randomUUID();
+    const rate = get().settings.laborRate;
+    set({
+      jobs: mapJob(get().jobs, id, (job) => ({
+        ...job,
+        labor: [...job.labor, { id: lineId, description: "", hours: 1, rate, addedBy: actorCode(get()) }],
+      })),
+    });
+    void queueOp({ id: crypto.randomUUID(), kind: "labor-add", jobId: id, lineId }).then(() => flushFieldQueue()).then(() => persistLocal());
+  },
+
+  addPart: (id) => {
+    const current = get().jobs.find((job) => job.id === id);
+    if (!current?.startedAt || current.status === "completed") return;
+    const lineId = crypto.randomUUID();
+    set({
+      jobs: mapJob(get().jobs, id, (job) => ({
+        ...job,
+        parts: [...job.parts, { id: lineId, partNumber: "", description: "", qty: 1, price: 0, addedBy: actorCode(get()) }],
+      })),
+    });
+    void queueOp({ id: crypto.randomUUID(), kind: "part-add", jobId: id, lineId }).then(() => flushFieldQueue()).then(() => persistLocal());
+  },
+
+  updateLabor: (jobId, lineId, patch) => {
+    const previous = get().jobs.find((job) => job.id === jobId)?.labor.find((line) => line.id === lineId) ?? null;
+    if (!laborBases.has(lineId)) laborBases.set(lineId, previous ? { ...previous } : null);
+    set({
+      jobs: mapJob(get().jobs, jobId, (job) => {
+        if (!job.startedAt || job.status === "completed") return job;
+        return {
+          ...job,
+          labor: job.labor.map((line) => {
+            if (line.id !== lineId) return line;
+            const next = { ...line, ...patch };
+            const claiming = !line.description.trim() && next.description.trim();
+            return claiming ? { ...next, addedBy: actorCode(get()) } : next;
+          }),
+        };
+      }),
+    });
+    schedule(`labor:${lineId}`, async () => {
+      const line = useShop.getState().jobs.find((item) => item.id === jobId)?.labor.find((item) => item.id === lineId);
+      if (!line) return;
+      const existing = mineQueue(await readQueue()).find((item) => item.kind === "labor-save" && item.lineId === lineId);
+      const base = existing && existing.kind === "labor-save" ? existing.base : (laborBases.get(lineId) ?? null);
+      await queueOp({ id: crypto.randomUUID(), kind: "labor-save", jobId, lineId, line, base });
+      await flushFieldQueue();
+      await persistLocal();
+    });
+  },
+
+  updatePart: (jobId, lineId, patch) => {
+    const previous = get().jobs.find((job) => job.id === jobId)?.parts.find((line) => line.id === lineId) ?? null;
+    if (!partBases.has(lineId)) partBases.set(lineId, previous ? { ...previous } : null);
+    set({
+      jobs: mapJob(get().jobs, jobId, (job) => {
+        if (!job.startedAt || job.status === "completed") return job;
+        return {
+          ...job,
+          parts: job.parts.map((line) => {
+            if (line.id !== lineId) return line;
+            const next = { ...line, ...patch, ...(get().role === "tech" ? { price: line.price } : {}) };
+            const blank = !line.partNumber.trim() && !line.description.trim();
+            const claiming = blank && (next.partNumber.trim() || next.description.trim());
+            return claiming ? { ...next, addedBy: actorCode(get()) } : next;
+          }),
+        };
+      }),
+    });
+    schedule(`part:${lineId}`, async () => {
+      const line = useShop.getState().jobs.find((item) => item.id === jobId)?.parts.find((item) => item.id === lineId);
+      if (!line) return;
+      const existing = mineQueue(await readQueue()).find((item) => item.kind === "part-save" && item.lineId === lineId);
+      const base = existing && existing.kind === "part-save" ? existing.base : (partBases.get(lineId) ?? null);
+      await queueOp({ id: crypto.randomUUID(), kind: "part-save", jobId, lineId, line, base });
+      await flushFieldQueue();
+      await persistLocal();
+    });
+  },
+
+  removeLabor: (jobId, lineId) => {
+    const timer = timers.get(`labor:${lineId}`);
+    if (timer) clearTimeout(timer);
+    timers.delete(`labor:${lineId}`);
+    pendingSaves.delete(`labor:${lineId}`);
+    const previous = get().jobs.find((job) => job.id === jobId)?.labor.find((line) => line.id === lineId) ?? null;
+    set({
+      jobs: mapJob(get().jobs, jobId, (job) => ({ ...job, labor: job.labor.filter((line) => line.id !== lineId) })),
+    });
+    void queueOp({ id: crypto.randomUUID(), kind: "labor-remove", jobId, lineId, base: laborBases.get(lineId) ?? previous })
+      .then(() => flushFieldQueue())
+      .then(() => persistLocal());
+  },
+
+  removePart: (jobId, lineId) => {
+    const timer = timers.get(`part:${lineId}`);
+    if (timer) clearTimeout(timer);
+    timers.delete(`part:${lineId}`);
+    pendingSaves.delete(`part:${lineId}`);
+    const previous = get().jobs.find((job) => job.id === jobId)?.parts.find((line) => line.id === lineId) ?? null;
+    set({
+      jobs: mapJob(get().jobs, jobId, (job) => ({ ...job, parts: job.parts.filter((line) => line.id !== lineId) })),
+    });
+    void queueOp({ id: crypto.randomUUID(), kind: "part-remove", jobId, lineId, base: partBases.get(lineId) ?? previous })
+      .then(() => flushFieldQueue())
+      .then(() => persistLocal());
+  },
+
+  completeJob: async (id, signature, signerName) => {
+    await flushPending();
+    const current = get().jobs.find((job) => job.id === id);
+    if (!current?.startedAt || current.status === "completed" || current.signature) return null;
+    const now = new Date().toISOString();
+    const needsPrice = unpricedPartCount(current.parts) > 0;
+    const saved: Job = {
+      ...current,
+      status: needsPrice ? current.status : "completed",
+      signature,
+      signerName: signerName.trim(),
+      signedAt: now,
+      completedAt: needsPrice ? null : now,
+    };
+    set({ jobs: mapJob(get().jobs, id, () => saved) });
+    await queueOp({ id: crypto.randomUUID(), kind: "signature", jobId: id, signature, signerName: signerName.trim() });
+    try {
+      await flushFieldQueue();
+    } catch (error) {
+      if (!isOfflineError(error)) set({ error: message(error) });
+    }
+    await persistLocal();
+    return saved;
+  },
+
+  closeJob: (id) => {
+    if (get().role === "tech") return;
+    if (!needOnline()) return;
+    const current = get().jobs.find((job) => job.id === id);
+    if (!current || current.status === "completed") return;
+    if (!current.signature || !current.signerName.trim()) {
+      set({ error: "The customer has not signed yet." });
+      return;
+    }
+    if (unpricedPartCount(current.parts) > 0) {
+      set({ error: "Add the part prices before closing." });
+      return;
+    }
+    const now = new Date().toISOString();
+    set({
+      error: null,
+      jobs: mapJob(get().jobs, id, (job) => ({ ...job, status: "completed", completedAt: job.completedAt ?? now })),
+    });
+    void closeJobFn({ data: id }).catch(async (error) => {
+      if (isOfflineError(error)) return;
+      await get().refresh(true);
+      set({ error: message(error) });
+    });
+  },
+
+  reopenJob: (id) => {
+    if (get().role === "tech") return;
+    if (!needOnline()) return;
+    set({
+      jobs: mapJob(get().jobs, id, (job) => (job.status === "completed" ? { ...job, status: "pending", completedAt: null } : job)),
+    });
+    void reopenJobFn({ data: id }).catch((error) => {
+      if (!isOfflineError(error)) void get().refresh(true);
+    });
+  },
+
+  deleteJob: (id) => {
+    if (!needOnline()) return;
+    set({ jobs: get().jobs.filter((job) => job.id !== id) });
+    void deleteJobFn({ data: id }).catch((error) => {
+      if (!isOfflineError(error)) void get().refresh(true);
+    });
+  },
+
+  createPurchaseOrder: async (input) => {
+    if (browserOnline()) {
+      try {
+        const po = await createPurchaseOrderFn({ data: input });
+        set((state) => ({
+          purchaseOrders: [po, ...state.purchaseOrders.filter((item) => item.id !== po.id)],
+          settings: { ...state.settings, nextPo: Math.max(state.settings.nextPo, po.number + 1) },
+          error: null,
+          offline: false,
+        }));
+        return po;
+      } catch (error) {
+        if (!isOfflineError(error)) throw error;
+      }
+    }
+    const state = get();
+    if (!state.userId || !state.shopId) throw new Error("That needs a connection.");
+    const initials = state.shortCode || personInitials(state.userName, state.userEmail);
+    const number = await takeLocalNumber(state.userId, state.shopId, "po");
+    const po: PurchaseOrder = {
+      id: crypto.randomUUID(),
+      number,
+      creatorInitials: initials,
+      description: input.description,
+      price: input.price,
+      cost: input.cost,
+      markup: input.markup,
+      status: "open",
+      jobId: input.jobId,
+      createdAt: new Date().toISOString(),
+    };
+    set({ purchaseOrders: [po, ...state.purchaseOrders], offline: true, error: null });
+    await queueOp({ id: crypto.randomUUID(), kind: "po-create", jobId: input.jobId ?? "", po });
+    await flushFieldQueue();
+    await persistLocal();
+    return po;
+  },
+
+  savePurchaseOrder: async (po) => {
+    if (!needOnline()) return;
+    await savePurchaseOrderFn({ data: po });
+    const who = get();
+    const log = [
+      {
+        id: crypto.randomUUID(),
+        person: who.userName.trim() || actorCode(who),
+        initials: actorCode(who),
+        action: "Updated" as const,
+        at: new Date().toISOString(),
+      },
+      ...(po.log ?? []),
+    ];
+    set((state) => ({
+      purchaseOrders: state.purchaseOrders.map((item) => (item.id === po.id ? { ...po, log } : item)),
+      error: null,
+    }));
+  },
+
+  restoreBackup: async (backup) => {
+    if (!needOnline()) return;
+    const board = await restoreBackupFn({ data: backup });
+    set(applyBoard(board));
+  },
+
+  resetInvite: async () => {
+    if (!needOnline()) return;
+    const board = await resetInviteFn();
+    set(applyBoard(board));
+  },
+
+  removeMember: async (userId) => {
+    if (!needOnline()) return;
+    const board = await removeMemberFn({ data: userId });
+    set(applyBoard(board));
+  },
+
+  setMemberRole: async (userId, role) => {
+    if (!needOnline()) return;
+    const board = await setMemberRoleFn({ data: { userId, role } });
+    set(applyBoard(board));
+  },
+
+  updateSettings: (patch) => {
+    if (!needOnline()) return;
+    const settings = { ...get().settings, ...patch };
+    settings.laborRate = Math.max(0, settings.laborRate);
+    settings.taxPercent = Math.min(100, Math.max(0, settings.taxPercent));
+    settings.docPrefix = settings.docPrefix.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+    setActivePrefix(settings.docPrefix);
+    set({ settings });
+    schedule("settings", async () => {
+      const current = useShop.getState().settings;
+      await saveSettings({
+        data: {
+          shopName: current.shopName,
+          shopPhone: current.shopPhone,
+          shopEmail: current.shopEmail,
+          laborRate: current.laborRate,
+          taxPercent: current.taxPercent,
+          docPrefix: current.docPrefix,
+        },
+      });
+    });
+  },
+
+  setMemberCode: async (userId, code) => {
+    if (!needOnline()) return;
+    const board = await setMemberCodeFn({ data: { userId, code } });
+    set(applyBoard(board));
+  },
+
+  resolveDecision: async (id, choice) => {
+    if (!needOnline()) throw new Error("That needs a connection.");
+    const board = await resolveDecisionFn({ data: { id, choice } });
+    set(applyBoard(board));
+  },
+
+  clearSession: () => {
+    set({
+      jobs: [],
+      purchaseOrders: [],
+      companies: [],
+      partsOrders: [],
+      members: [],
+      decisions: [],
+      conflicts: [],
+      pendingSync: 0,
+      inviteCode: "",
+      error: null,
+    });
+  },
+
+  keepMine: async (conflictId) => {
+    const conflicts = mineConflicts(await readConflicts());
+    const conflict = conflicts.find((item) => item.id === conflictId);
+    if (!conflict?.canKeep) return;
+    const queue = await readQueue();
+    await writeQueue(queue.map((op) => (op.id === conflict.opId ? { ...op, force: true } : op)));
+    await writeMineConflicts(conflicts.filter((item) => item.id !== conflictId));
+    await flushFieldQueue();
+    await get().refresh(true);
+  },
+
+  useShopCopy: async (conflictId) => {
+    const conflicts = mineConflicts(await readConflicts());
+    const conflict = conflicts.find((item) => item.id === conflictId);
+    if (!conflict) return;
+    await dismissDecisionFn({ data: conflict.opId }).catch(() => undefined);
+    await writeQueue((await readQueue()).filter((op) => op.id !== conflict.opId));
+    await writeMineConflicts(conflicts.filter((item) => item.id !== conflictId));
+    if (conflict.field === "notes") noteBases.delete(conflict.jobId);
+    await get().refresh(true);
+  },
+}));

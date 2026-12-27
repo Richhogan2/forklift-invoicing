@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { X } from "lucide-react";
-import { type Books, type Frame } from "@/lib/shop/books";
+import { type Books, type Frame, companyBooks } from "@/lib/shop/books";
 import { money, round2 } from "@/lib/shop/money";
-import { type PmBooks } from "@/lib/shop/pm-due";
+import { type PmBooks, pmBooks } from "@/lib/shop/pm-due";
 import { readFinancials } from "@/lib/shop/api";
+import { isDemo } from "@/lib/shop/demo";
 import { useShop } from "@/lib/shop/store";
 
 const FRAMES: { id: Frame; label: string }[] = [
@@ -15,6 +16,10 @@ const FRAMES: { id: Frame; label: string }[] = [
 
 export function Financials() {
   const role = useShop((state) => state.role);
+  const jobs = useShop((state) => state.jobs);
+  const partsOrders = useShop((state) => state.partsOrders);
+  const purchaseOrders = useShop((state) => state.purchaseOrders);
+  const members = useShop((state) => state.members);
   const [frame, setFrame] = useState<Frame>("months");
   const [showZeros, setShowZeros] = useState(false);
   const [books, setBooks] = useState<Books | null>(null);
@@ -22,7 +27,7 @@ export function Financials() {
   const [blocked, setBlocked] = useState(false);
   const navigate = useNavigate();
   useEffect(() => {
-    if (role !== "owner") return;
+    if (role !== "owner" || isDemo()) return;
     let cancel = false;
     setBlocked(false);
     void readFinancials({ data: frame })
@@ -38,6 +43,12 @@ export function Financials() {
       cancel = true;
     };
   }, [frame, role]);
+  useEffect(() => {
+    if (role !== "owner" || !isDemo()) return;
+    setBlocked(false);
+    setBooks(companyBooks(jobs, partsOrders, frame, new Date(), purchaseOrders, members));
+    setPm(pmBooks(jobs));
+  }, [frame, role, jobs, partsOrders, purchaseOrders, members]);
   if (role !== "owner" || blocked) {
     return <p className="mt-5 text-sm text-muted">Only the shop owner can see financials.</p>;
   }

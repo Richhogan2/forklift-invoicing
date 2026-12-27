@@ -60,6 +60,7 @@ import { personInitials, lineCode, setActivePrefix } from "@/lib/shop/prefix";
 import { addOp, readCache, readConflicts, readQueue, takeLocalNumber, writeCache, writeConflicts, writeQueue } from "@/lib/shop/offline-db";
 import { unpricedPartCount } from "@/lib/shop/books";
 import { browserOnline, decide, decisionView, isOfflineError, mergeJobs, mergeOrders, queueAfterSend, releaseSend, type QueuedOp, type SyncConflict } from "@/lib/shop/offline";
+import { isDemo, readDemo, writeDemo, type DemoBoard } from "@/lib/shop/demo";
 
 type JobPatch = Partial<
   Pick<
@@ -248,9 +249,25 @@ function message(error: unknown): string {
 }
 
 function needOnline(): boolean {
-  if (browserOnline()) return true;
+  if (isDemo() || browserOnline()) return true;
   useShop.setState({ offline: true, error: "That needs a connection." });
   return false;
+}
+
+function saveDemoFromState(): void {
+  if (!isDemo()) return;
+  const state = useShop.getState();
+  const board: DemoBoard = {
+    settings: state.settings,
+    jobs: state.jobs,
+    purchaseOrders: state.purchaseOrders,
+    companies: state.companies,
+    partsOrders: state.partsOrders,
+    decisions: state.decisions,
+    members: state.members,
+    inviteCode: state.inviteCode,
+  };
+  writeDemo(board);
 }
 
 function mineQueue(queue: QueuedOp[]): QueuedOp[] {
@@ -367,6 +384,7 @@ async function applyOwnerChoices(): Promise<void> {
 }
 
 async function flushFieldQueue(): Promise<void> {
+  if (isDemo()) return;
   if (!browserOnline()) {
     useShop.setState({ offline: true, syncing: false });
     return;
@@ -557,6 +575,45 @@ export const useShop = create<ShopState>((set, get) => ({
   decisions: [],
 
   refresh: async (force = false) => {
+    if (isDemo()) {
+      if (!force && (editing() || pendingSaves.size > 0)) return;
+      const saved = readDemo();
+      const board = {
+        shop: {
+          id: "demo",
+          shopName: saved.settings.shopName,
+          shopPhone: saved.settings.shopPhone,
+          shopEmail: saved.settings.shopEmail,
+          laborRate: saved.settings.laborRate,
+          taxPercent: saved.settings.taxPercent,
+          nextNumber: saved.settings.nextNumber,
+          nextPo: saved.settings.nextPo,
+          inviteCode: saved.inviteCode,
+          docPrefix: saved.settings.docPrefix,
+        },
+        role: "owner" as const,
+        shortCode: "DM",
+        members: saved.members,
+        jobs: saved.jobs,
+        purchaseOrders: saved.purchaseOrders,
+        companies: saved.companies,
+        partsOrders: saved.partsOrders,
+        decisions: saved.decisions,
+      };
+      set({
+        ...applyBoard(board),
+        userId: "demo",
+        userName: "Demo",
+        userEmail: "demo@example.com",
+        ready: true,
+        offline: true,
+        syncing: false,
+        pendingSync: 0,
+        conflicts: [],
+        error: null,
+      });
+      return;
+    }
     if (!force && (editing() || pendingSaves.size > 0)) return;
     if (!browserOnline()) {
       await restoreOffline();
@@ -609,18 +666,86 @@ export const useShop = create<ShopState>((set, get) => ({
   },
 
   createShop: async (name) => {
+    if (isDemo()) throw new Error("The demo shop is already open.");
     if (!needOnline()) throw new Error("That needs a connection.");
     const board = await createShopFn({ data: name });
     set(applyBoard(board));
   },
 
   joinShop: async (code) => {
+    if (isDemo()) throw new Error("The demo shop is already open.");
     if (!needOnline()) throw new Error("That needs a connection.");
     const board = await joinShopFn({ data: code });
     set(applyBoard(board));
   },
 
   createJob: async (input) => {
+    if (isDemo()) {
+      const state = get();
+      const number = state.settings.nextNumber;
+      const job: Job = {
+        id: crypto.randomUUID(),
+        number,
+        creatorInitials: "DM",
+        customerName: input.customerName,
+        company: input.company,
+        phone: input.phone,
+        email: input.email,
+        street: input.street,
+        state: input.state,
+        zip: input.zip,
+        contactPhone: input.contactPhone,
+        truckMake: input.truckMake,
+        truckModel: input.truckModel,
+        truckSerial: input.truckSerial,
+        truckSubId: input.truckSubId,
+        truckMast: input.truckMast,
+        truckEngineMake: input.truckEngineMake,
+        truckEngineSize: input.truckEngineSize,
+        orderType: input.orderType === "pm" ? "pm" : "repair",
+        pmPlan: input.orderType === "pm" ? input.pmPlan : null,
+        pmChecks: {},
+        description: input.description,
+        workNotes: "",
+        status: input.status === "pending" ? "pending" : "new",
+        createdAt: new Date().toISOString(),
+        startedAt: null,
+        completedAt: null,
+        labor: [],
+        parts: [],
+        taxPercent: state.settings.taxPercent,
+        signature: null,
+        signerName: "",
+        signedAt: null,
+        qbSentAt: null,
+        qbSentHash: null,
+        paidAt: null,
+      };
+      const companyName = input.company.trim();
+      const companies = companyName && !state.companies.some((item) => item.name.toLowerCase() === companyName.toLowerCase())
+        ? [...state.companies, {
+            id: crypto.randomUUID(),
+            name: companyName,
+            phone: input.phone,
+            email: input.email,
+            street: input.street,
+            state: input.state,
+            zip: input.zip,
+            contactName: input.customerName,
+            contactPhone: input.contactPhone,
+            createdAt: job.createdAt,
+          }].sort((a, b) => a.name.localeCompare(b.name))
+        : state.companies;
+      set({
+        jobs: [job, ...state.jobs],
+        companies,
+        settings: { ...state.settings, nextNumber: number + 1 },
+        error: null,
+        offline: true,
+      });
+      saveDemoFromState();
+      return job;
+    }
     if (browserOnline()) {
       try {
         const job = await createJobFn({ data: input });
@@ -680,6 +805,15 @@ export const useShop = create<ShopState>((set, get) => ({
   },
 
   createCompany: async (input) => {
+    if (isDemo()) {
+      const company: Company = { ...input, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
+      set((state) => ({
+        companies: [...state.companies.filter((item) => item.name.toLowerCase() !== company.name.toLowerCase()), company].sort((a, b) => a.name.localeCompare(b.name)),
+        error: null,
+      }));
+      saveDemoFromState();
+      return company;
+    }
     if (!needOnline()) throw new Error("That needs a connection.");
     const company = await createCompanyFn({ data: input });
     set((state) => ({
@@ -690,6 +824,23 @@ export const useShop = create<ShopState>((set, get) => ({
   },
 
   createPartsOrder: async (input) => {
+    if (isDemo()) {
+      const number = get().partsOrders.reduce((max, order) => Math.max(max, order.number), 500) + 1;
+      const now = new Date().toISOString();
+      const order: PartsOrder = {
+        ...input,
+        id: crypto.randomUUID(),
+        number,
+        createdAt: now,
+        qbSentAt: null,
+        qbSentHash: null,
+        paidAt: null,
+        log: [{ id: crypto.randomUUID(), person: "Demo", initials: "DM", action: "Created", at: now }],
+      };
+      set((state) => ({ partsOrders: [order, ...state.partsOrders], error: null }));
+      saveDemoFromState();
+      return order;
+    }
     if (!needOnline()) throw new Error("That needs a connection.");
     const order = await createPartsOrderFn({ data: input });
     set((state) => ({
@@ -700,6 +851,15 @@ export const useShop = create<ShopState>((set, get) => ({
   },
 
   savePartsOrder: async (order) => {
+    if (isDemo()) {
+      const saved: PartsOrder = {
+        ...order,
+        log: [{ id: crypto.randomUUID(), person: "Demo", initials: "DM", action: "Updated", at: new Date().toISOString() }, ...(order.log ?? [])],
+      };
+      set((state) => ({ partsOrders: state.partsOrders.map((item) => (item.id === saved.id ? saved : item)), error: null }));
+      saveDemoFromState();
+      return saved;
+    }
     if (!needOnline()) throw new Error("That needs a connection.");
     const saved = await savePartsOrderFn({ data: order });
     set((state) => ({
@@ -725,10 +885,21 @@ export const useShop = create<ShopState>((set, get) => ({
         return hash ? { ...order, qbSentAt: sentAt, qbSentHash: hash } : order;
       }),
     }));
+    if (isDemo()) {
+      saveDemoFromState();
+      return;
+    }
     await markQuickBooksSentFn({ data: { jobs, partsOrders } });
   },
 
   updateJob: (id, patch) => {
+    if (isDemo()) {
+      const previous = get().jobs.find((item) => item.id === id);
+      if (!previous || previous.status === "completed") return;
+      set({ jobs: mapJob(get().jobs, id, (job) => ({ ...job, ...patch })), error: null });
+      saveDemoFromState();
+      return;
+    }
     const previous = get().jobs.find((item) => item.id === id);
     if (!previous || previous.status === "completed") return;
     const { workNotes, ...rest } = patch;
@@ -788,6 +959,13 @@ export const useShop = create<ShopState>((set, get) => ({
   },
 
   setIntakeStatus: (id, status) => {
+    if (isDemo()) {
+      set({
+        jobs: mapJob(get().jobs, id, (job) => (job.startedAt || job.status === "completed" ? job : { ...job, status })),
+      });
+      saveDemoFromState();
+      return;
+    }
     if (!needOnline()) return;
     set({
       jobs: mapJob(get().jobs, id, (job) => (job.startedAt || job.status === "completed" ? job : { ...job, status })),
@@ -811,6 +989,10 @@ export const useShop = create<ShopState>((set, get) => ({
         labor: [{ id: lineId, description: "", hours: 1, rate: settings.laborRate, addedBy: actorCode(get()) }],
       })),
     });
+    if (isDemo()) {
+      saveDemoFromState();
+      return;
+    }
     void queueOp({ id: crypto.randomUUID(), kind: "start", jobId: id, lineId }).then(() => flushFieldQueue()).then(() => persistLocal());
   },
 
@@ -825,6 +1007,10 @@ export const useShop = create<ShopState>((set, get) => ({
         labor: [...job.labor, { id: lineId, description: "", hours: 1, rate, addedBy: actorCode(get()) }],
       })),
     });
+    if (isDemo()) {
+      saveDemoFromState();
+      return;
+    }
     void queueOp({ id: crypto.randomUUID(), kind: "labor-add", jobId: id, lineId }).then(() => flushFieldQueue()).then(() => persistLocal());
   },
 
@@ -838,6 +1024,10 @@ export const useShop = create<ShopState>((set, get) => ({
         parts: [...job.parts, { id: lineId, partNumber: "", description: "", qty: 1, price: 0, addedBy: actorCode(get()) }],
       })),
     });
+    if (isDemo()) {
+      saveDemoFromState();
+      return;
+    }
     void queueOp({ id: crypto.randomUUID(), kind: "part-add", jobId: id, lineId }).then(() => flushFieldQueue()).then(() => persistLocal());
   },
 
@@ -858,6 +1048,10 @@ export const useShop = create<ShopState>((set, get) => ({
         };
       }),
     });
+    if (isDemo()) {
+      saveDemoFromState();
+      return;
+    }
     schedule(`labor:${lineId}`, async () => {
       const line = useShop.getState().jobs.find((item) => item.id === jobId)?.labor.find((item) => item.id === lineId);
       if (!line) return;
@@ -887,6 +1081,10 @@ export const useShop = create<ShopState>((set, get) => ({
         };
       }),
     });
+    if (isDemo()) {
+      saveDemoFromState();
+      return;
+    }
     schedule(`part:${lineId}`, async () => {
       const line = useShop.getState().jobs.find((item) => item.id === jobId)?.parts.find((item) => item.id === lineId);
       if (!line) return;
@@ -907,6 +1105,10 @@ export const useShop = create<ShopState>((set, get) => ({
     set({
       jobs: mapJob(get().jobs, jobId, (job) => ({ ...job, labor: job.labor.filter((line) => line.id !== lineId) })),
     });
+    if (isDemo()) {
+      saveDemoFromState();
+      return;
+    }
     void queueOp({ id: crypto.randomUUID(), kind: "labor-remove", jobId, lineId, base: laborBases.get(lineId) ?? previous })
       .then(() => flushFieldQueue())
       .then(() => persistLocal());
@@ -921,6 +1123,10 @@ export const useShop = create<ShopState>((set, get) => ({
     set({
       jobs: mapJob(get().jobs, jobId, (job) => ({ ...job, parts: job.parts.filter((line) => line.id !== lineId) })),
     });
+    if (isDemo()) {
+      saveDemoFromState();
+      return;
+    }
     void queueOp({ id: crypto.randomUUID(), kind: "part-remove", jobId, lineId, base: partBases.get(lineId) ?? previous })
       .then(() => flushFieldQueue())
       .then(() => persistLocal());
@@ -941,6 +1147,10 @@ export const useShop = create<ShopState>((set, get) => ({
       completedAt: needsPrice ? null : now,
     };
     set({ jobs: mapJob(get().jobs, id, () => saved) });
+    if (isDemo()) {
+      saveDemoFromState();
+      return saved;
+    }
     await queueOp({ id: crypto.randomUUID(), kind: "signature", jobId: id, signature, signerName: signerName.trim() });
     try {
       await flushFieldQueue();
@@ -953,6 +1163,25 @@ export const useShop = create<ShopState>((set, get) => ({
 
   closeJob: (id) => {
     if (get().role === "tech") return;
+    if (isDemo()) {
+      const current = get().jobs.find((job) => job.id === id);
+      if (!current || current.status === "completed") return;
+      if (!current.signature || !current.signerName.trim()) {
+        set({ error: "The customer has not signed yet." });
+        return;
+      }
+      if (unpricedPartCount(current.parts) > 0) {
+        set({ error: "Add the part prices before closing." });
+        return;
+      }
+      const now = new Date().toISOString();
+      set({
+        error: null,
+        jobs: mapJob(get().jobs, id, (job) => ({ ...job, status: "completed", completedAt: job.completedAt ?? now })),
+      });
+      saveDemoFromState();
+      return;
+    }
     if (!needOnline()) return;
     const current = get().jobs.find((job) => job.id === id);
     if (!current || current.status === "completed") return;
@@ -978,6 +1207,13 @@ export const useShop = create<ShopState>((set, get) => ({
 
   reopenJob: (id) => {
     if (get().role === "tech") return;
+    if (isDemo()) {
+      set({
+        jobs: mapJob(get().jobs, id, (job) => (job.status === "completed" ? { ...job, status: "pending", completedAt: null } : job)),
+      });
+      saveDemoFromState();
+      return;
+    }
     if (!needOnline()) return;
     set({
       jobs: mapJob(get().jobs, id, (job) => (job.status === "completed" ? { ...job, status: "pending", completedAt: null } : job)),
@@ -988,6 +1224,11 @@ export const useShop = create<ShopState>((set, get) => ({
   },
 
   deleteJob: (id) => {
+    if (isDemo()) {
+      set({ jobs: get().jobs.filter((job) => job.id !== id) });
+      saveDemoFromState();
+      return;
+    }
     if (!needOnline()) return;
     set({ jobs: get().jobs.filter((job) => job.id !== id) });
     void deleteJobFn({ data: id }).catch((error) => {
@@ -996,6 +1237,32 @@ export const useShop = create<ShopState>((set, get) => ({
   },
 
   createPurchaseOrder: async (input) => {
+    if (isDemo()) {
+      const state = get();
+      const number = state.settings.nextPo;
+      const now = new Date().toISOString();
+      const po: PurchaseOrder = {
+        id: crypto.randomUUID(),
+        number,
+        creatorInitials: "DM",
+        description: input.description,
+        price: input.price,
+        cost: input.cost,
+        markup: input.markup,
+        status: "open",
+        jobId: input.jobId,
+        createdAt: now,
+        log: [{ id: crypto.randomUUID(), person: "Demo", initials: "DM", action: "Created", at: now }],
+      };
+      set({
+        purchaseOrders: [po, ...state.purchaseOrders],
+        settings: { ...state.settings, nextPo: number + 1 },
+        error: null,
+        offline: true,
+      });
+      saveDemoFromState();
+      return po;
+    }
     if (browserOnline()) {
       try {
         const po = await createPurchaseOrderFn({ data: input });
@@ -1034,6 +1301,18 @@ export const useShop = create<ShopState>((set, get) => ({
   },
 
   savePurchaseOrder: async (po) => {
+    if (isDemo()) {
+      const log = [
+        { id: crypto.randomUUID(), person: "Demo", initials: "DM", action: "Updated" as const, at: new Date().toISOString() },
+        ...(po.log ?? []),
+      ];
+      set((state) => ({
+        purchaseOrders: state.purchaseOrders.map((item) => (item.id === po.id ? { ...po, log } : item)),
+        error: null,
+      }));
+      saveDemoFromState();
+      return;
+    }
     if (!needOnline()) return;
     await savePurchaseOrderFn({ data: po });
     const who = get();
@@ -1054,35 +1333,61 @@ export const useShop = create<ShopState>((set, get) => ({
   },
 
   restoreBackup: async (backup) => {
+    if (isDemo()) throw new Error("A demo can't load a shop backup.");
     if (!needOnline()) return;
     const board = await restoreBackupFn({ data: backup });
     set(applyBoard(board));
   },
 
   resetInvite: async () => {
+    if (isDemo()) {
+      const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      const inviteCode = Array.from({ length: 6 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
+      set({ inviteCode });
+      saveDemoFromState();
+      return;
+    }
     if (!needOnline()) return;
     const board = await resetInviteFn();
     set(applyBoard(board));
   },
 
   removeMember: async (userId) => {
+    if (isDemo()) {
+      if (userId === "demo") throw new Error("The demo user stays.");
+      set({ members: get().members.filter((member) => member.userId !== userId) });
+      saveDemoFromState();
+      return;
+    }
     if (!needOnline()) return;
     const board = await removeMemberFn({ data: userId });
     set(applyBoard(board));
   },
 
   setMemberRole: async (userId, role) => {
+    if (isDemo()) {
+      if (userId === "demo") throw new Error("The demo user stays the owner.");
+      set({ members: get().members.map((member) => (member.userId === userId ? { ...member, role } : member)) });
+      saveDemoFromState();
+      return;
+    }
     if (!needOnline()) return;
     const board = await setMemberRoleFn({ data: { userId, role } });
     set(applyBoard(board));
   },
 
   updateSettings: (patch) => {
-    if (!needOnline()) return;
     const settings = { ...get().settings, ...patch };
     settings.laborRate = Math.max(0, settings.laborRate);
     settings.taxPercent = Math.min(100, Math.max(0, settings.taxPercent));
     settings.docPrefix = settings.docPrefix.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+    if (isDemo()) {
+      setActivePrefix(settings.docPrefix);
+      set({ settings });
+      saveDemoFromState();
+      return;
+    }
+    if (!needOnline()) return;
     setActivePrefix(settings.docPrefix);
     set({ settings });
     schedule("settings", async () => {
@@ -1101,12 +1406,27 @@ export const useShop = create<ShopState>((set, get) => ({
   },
 
   setMemberCode: async (userId, code) => {
+    if (isDemo()) {
+      const next = code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
+      if (next.length < 2) throw new Error("Use at least 2 letters.");
+      set({
+        members: get().members.map((member) => (member.userId === userId ? { ...member, shortCode: next } : member)),
+        shortCode: userId === "demo" ? next : get().shortCode,
+      });
+      saveDemoFromState();
+      return;
+    }
     if (!needOnline()) return;
     const board = await setMemberCodeFn({ data: { userId, code } });
     set(applyBoard(board));
   },
 
   resolveDecision: async (id, choice) => {
+    if (isDemo()) {
+      set({ decisions: get().decisions.map((item) => (item.id === id ? { ...item, status: choice } : item)) });
+      saveDemoFromState();
+      return;
+    }
     if (!needOnline()) throw new Error("That needs a connection.");
     const board = await resolveDecisionFn({ data: { id, choice } });
     set(applyBoard(board));
@@ -1128,6 +1448,7 @@ export const useShop = create<ShopState>((set, get) => ({
   },
 
   keepMine: async (conflictId) => {
+    if (isDemo()) return;
     const conflicts = mineConflicts(await readConflicts());
     const conflict = conflicts.find((item) => item.id === conflictId);
     if (!conflict?.canKeep) return;
@@ -1139,6 +1460,7 @@ export const useShop = create<ShopState>((set, get) => ({
   },
 
   useShopCopy: async (conflictId) => {
+    if (isDemo()) return;
     const conflicts = mineConflicts(await readConflicts());
     const conflict = conflicts.find((item) => item.id === conflictId);
     if (!conflict) return;

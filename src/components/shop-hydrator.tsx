@@ -5,11 +5,16 @@ import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { ShopHeader } from "@/components/shop-header";
 import { Button, Screen, TextInput } from "@/components/ui";
 import { useShop } from "@/lib/shop/store";
+import { enterDemo, isDemo, leaveDemo } from "@/lib/shop/demo";
 
 export function ShopSync() {
   const { user, isPending } = useCurrentUserState();
 
   useEffect(() => {
+    if (isDemo()) {
+      void useShop.getState().refresh(true);
+      return;
+    }
     if (isPending) return;
     if (!user) {
       useShop.setState({
@@ -75,6 +80,32 @@ export function ShopAccess({ children }: { children: ReactNode }) {
   const error = useShop((state) => state.error);
   const refresh = useShop((state) => state.refresh);
   const [homeAnyway, setHomeAnyway] = useState(false);
+
+  if (isDemo()) {
+    if (!ready) {
+      return (
+        <div className="fixed inset-0 bg-cover bg-center" style={{ backgroundImage: "url(/loading.jpg)" }} role="status">
+          <div className="absolute inset-0 bg-[#10212c]/35" />
+          <div className="relative flex min-h-dvh flex-col items-center justify-center gap-4 text-center">
+            <p className="font-mono text-xs font-medium tracking-wide text-white">SERVICE DESK</p>
+            <div className="h-8 w-8 animate-spin rounded-full border-2 border-white/50 border-t-white" aria-hidden />
+            <p className="text-sm text-white">Loading</p>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <Screen>
+        <p className="mb-3 flex items-center justify-between gap-3 text-sm text-muted">
+          <span>Demo on this phone. Nothing here is saved to the shop.</span>
+          <button type="button" className="shrink-0 font-medium text-ink underline" onClick={() => leaveDemo()}>
+            Leave demo
+          </button>
+        </p>
+        {children}
+      </Screen>
+    );
+  }
 
   if (isPending || (user && !ready)) {
     return (
@@ -239,6 +270,10 @@ export function SignInPanel() {
           {mode === "up" ? "Already have a shop login" : "Create a shop login"}
         </button>
       </form>
+      <button type="button" className="text-sm font-medium text-ink underline" onClick={() => enterDemo()}>
+        Try the demo
+      </button>
+      <p className="text-xs text-muted">No login. It runs on this phone and does not open the real shop.</p>
       </div>
     </>
   );

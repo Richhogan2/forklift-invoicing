@@ -26,7 +26,7 @@ A later push to GitHub can redeploy the app. The work orders stay in Neon.
 
 - Do not commit `.env` or the Neon connection string.
 - Do not add a screen that asks a shop user for a Neon or Vercel link. That link is the key to every shop on that database.
-- The Google and X buttons in this code call a Grok sign-in service. They will not work on your own site. Use email and password.
+- Sign-in is the email and password made on the site.
 
 ## Run it on your computer
 

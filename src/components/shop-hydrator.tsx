@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode, useState } from "react";
-import { authClient, GROK_PROVIDERS, hasPendingSignIn, signIn } from "@/lib/auth/client";
+import { authClient } from "@/lib/auth/client";
 import { UserButton } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { ShopHeader } from "@/components/shop-header";
@@ -127,32 +127,11 @@ export function ShopAccess({ children }: { children: ReactNode }) {
 
 export function SignInPanel() {
   const [error, setError] = useState("");
-  const [waiting, setWaiting] = useState(false);
   const [mode, setMode] = useState<"in" | "up">("in");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (hasPendingSignIn()) setWaiting(true);
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("sign_in") === "failed") {
-      setWaiting(false);
-      setError("X sent you back without staying signed in. Try again, or use a shop login.");
-    }
-  }, []);
-
-  async function onProvider(providerId: string) {
-    setError("");
-    setWaiting(true);
-    try {
-      await signIn(providerId, { callbackURL: "/" });
-    } catch (err) {
-      setWaiting(false);
-      setError(err instanceof Error ? err.message : "Sign-in failed");
-    }
-  }
 
   async function onShopLogin() {
     setError("");
@@ -187,7 +166,7 @@ export function SignInPanel() {
           password,
         });
         if (signInError) {
-          setError("That shop login does not match. It is not your X password. Tap Create a shop login and make one on this phone.");
+          setError("That email or password does not match. Tap Create a shop login if this phone does not have one yet.");
           return;
         }
       }
@@ -207,23 +186,6 @@ export function SignInPanel() {
         Dispatch and tech each sign in on their own phone, then join the same shop.
       </p>
       {error ? <p className="text-sm text-danger">{error}</p> : null}
-      {waiting ? (
-        <p className="text-sm text-ink">
-          Finish signing in, then come back to this screen. It will open the shop when the session lands.
-        </p>
-      ) : null}
-      <div className="grid gap-2">
-        {GROK_PROVIDERS.map((provider) => (
-          <Button
-            key={provider.providerId}
-            className="w-full"
-            disabled={waiting}
-            onClick={() => void onProvider(provider.providerId)}
-          >
-            Continue with {provider.label}
-          </Button>
-        ))}
-      </div>
       <form
         className="grid gap-3 rounded-xl border border-line bg-surface p-4"
         onSubmit={(event) => {
@@ -233,7 +195,7 @@ export function SignInPanel() {
       >
         <h2 className="text-lg font-medium text-ink">Shop login</h2>
         <p className="text-sm text-muted">
-          Make this login here. It is not your X password, and you do not need to download anything.
+          Make this login here. Use the email and password you create on this phone.
         </p>
         {mode === "up" ? (
           <label className="block">

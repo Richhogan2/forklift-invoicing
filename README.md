@@ -1,6 +1,6 @@
 # Service Desk
 
-A shop app for work orders, parts, and purchase orders. One person creates the shop and names it. Other phones join with the shop code.
+A shop app for work orders, parts, and purchase orders. One database holds one shop. The first person creates the owner login and names the shop. That owner adds every other email and password. People do not register themselves.
 
 The code lives in GitHub. Vercel runs the app. Neon stores the shop data. Do not put the database link or any password into the app screens or into this repository.
 
@@ -18,7 +18,7 @@ Make the accounts in this order.
 | `BETTER_AUTH_SECRET` | A long random password you make up. It keeps people signed in. |
 | `BETTER_AUTH_URL` | The public site address, such as `https://your-app.vercel.app` |
 
-Vercel builds the app and applies the database tables from `migrations/` on that deploy. After it is live, sign in with email and password, then create the shop and name it. The shop starts empty.
+Vercel builds the app and applies the database tables from `migrations/` on that deploy. On an empty database, the sign-in screen lets you create the owner login, then name the one shop. After that, add other people from shop settings. A second company needs its own Neon database and its own copy of the app.
 
 A later push to GitHub can redeploy the app. The work orders stay in Neon.
 

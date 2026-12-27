@@ -9,17 +9,20 @@ import { useShop } from "@/lib/shop/store";
 export function SettingsButton() {
   const [open, setOpen] = useState(false);
   const settings = useShop((state) => state.settings);
-  const inviteCode = useShop((state) => state.inviteCode);
   const role = useShop((state) => state.role);
   const members = useShop((state) => state.members);
   const updateSettings = useShop((state) => state.updateSettings);
-  const [copied, setCopied] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [backupFile, setBackupFile] = useState<ShopBackup | null>(null);
   const [backupNote, setBackupNote] = useState("");
   const [backupError, setBackupError] = useState("");
   const [restoring, setRestoring] = useState(false);
   const [memberError, setMemberError] = useState("");
+  const [loginName, setLoginName] = useState("");
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginRole, setLoginRole] = useState<"tech" | "dispatcher">("tech");
+  const [adding, setAdding] = useState(false);
   const owner = role === "owner";
   const editor = role === "owner" || role === "dispatcher";
 
@@ -102,40 +105,57 @@ export function SettingsButton() {
           </div>
           ) : null}
 
+          {owner ? (
           <div className="mt-5 border-t border-line pt-4">
-            <h2 className="text-sm font-medium text-ink">Other phone</h2>
-            <p className="mt-1 text-sm text-muted">
-              Sign in on the tech phone and enter this code. Both phones then share the same tickets.
-            </p>
-            <p className="mt-3 font-mono text-lg font-medium tracking-wide text-ink">{inviteCode}</p>
-            <Button
-              variant="secondary"
-              className="mt-3 w-full"
-              onClick={() => {
-                void navigator.clipboard.writeText(inviteCode).then(
-                  () => setCopied(true),
-                  () => setCopied(false),
-                );
+            <h2 className="text-sm font-medium text-ink">Add a login</h2>
+            <p className="mt-1 text-sm text-muted">You make the email and password, then tell that person. They cannot create their own.</p>
+            <form
+              className="mt-3 grid gap-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setAdding(true);
+                setMemberError("");
+                void useShop
+                  .getState()
+                  .addLogin({ name: loginName.trim(), email: loginEmail.trim(), password: loginPassword, role: loginRole })
+                  .then(() => {
+                    setLoginName("");
+                    setLoginEmail("");
+                    setLoginPassword("");
+                    setLoginRole("tech");
+                  })
+                  .catch((err) => {
+                    setMemberError(err instanceof Error ? err.message : "Could not add that login.");
+                  })
+                  .finally(() => setAdding(false));
               }}
             >
-              {copied ? "Code copied" : "Copy code"}
-            </Button>
-            {owner ? (
-              <Button
-                variant="secondary"
-                className="mt-2 w-full"
-                onClick={() => {
-                  if (!window.confirm("Reset the shop code? Phones that have not joined yet will need the new code.")) return;
-                  setMemberError("");
-                  void useShop.getState().resetInvite().catch((err) => {
-                    setMemberError(err instanceof Error ? err.message : "Could not reset the code.");
-                  });
-                }}
-              >
-                Reset code
+              <label className="block text-sm">
+                <span className="mb-1 block text-ink">Name</span>
+                <TextInput value={loginName} onChange={(event) => setLoginName(event.target.value)} autoComplete="off" required />
+              </label>
+              <label className="block text-sm">
+                <span className="mb-1 block text-ink">Email</span>
+                <TextInput value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} type="email" autoComplete="off" required />
+              </label>
+              <label className="block text-sm">
+                <span className="mb-1 block text-ink">Password</span>
+                <TextInput value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} type="text" autoComplete="new-password" required />
+              </label>
+              <div className="flex gap-2">
+                <Button type="button" variant={loginRole === "tech" ? "primary" : "secondary"} onClick={() => setLoginRole("tech")}>
+                  Tech
+                </Button>
+                <Button type="button" variant={loginRole === "dispatcher" ? "primary" : "secondary"} onClick={() => setLoginRole("dispatcher")}>
+                  Dispatcher
+                </Button>
+              </div>
+              <Button type="submit" className="w-full" disabled={adding}>
+                {adding ? "Adding" : "Add login"}
               </Button>
-            ) : null}
+            </form>
           </div>
+          ) : null}
 
           {owner ? (
           <div className="mt-5 border-t border-line pt-4">

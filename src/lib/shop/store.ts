@@ -9,6 +9,7 @@ import {
   createPartsOrder as createPartsOrderFn,
   createPurchaseOrder as createPurchaseOrderFn,
   createShop as createShopFn,
+  addLogin as addLoginFn,
   deleteJob as deleteJobFn,
   getBoard,
   joinShop as joinShopFn,
@@ -112,6 +113,7 @@ type ShopState = {
   decisions: ShopDecision[];
   refresh: (force?: boolean) => Promise<void>;
   createShop: (name: string) => Promise<void>;
+  addLogin: (input: { name: string; email: string; password: string; role: ShopRole }) => Promise<void>;
   joinShop: (code: string) => Promise<void>;
   createJob: (input: NewJobInput) => Promise<Job>;
   createCompany: (input: NewCompanyInput) => Promise<Company>;
@@ -669,6 +671,26 @@ export const useShop = create<ShopState>((set, get) => ({
     if (isDemo()) throw new Error("The demo shop is already open.");
     if (!needOnline()) throw new Error("That needs a connection.");
     const board = await createShopFn({ data: name });
+    set(applyBoard(board));
+  },
+
+  addLogin: async (input) => {
+    if (isDemo()) {
+      const state = get();
+      if (state.role !== "owner") throw new Error("Only the shop owner can add a login.");
+      const email = input.email.trim().toLowerCase();
+      if (state.members.some((member) => member.email.toLowerCase() === email)) throw new Error("That email is already a login.");
+      set({
+        members: [
+          ...state.members,
+          { userId: crypto.randomUUID(), name: input.name.trim(), email, role: input.role, shortCode: "DM" },
+        ],
+      });
+      saveDemoFromState();
+      return;
+    }
+    if (!needOnline()) throw new Error("That needs a connection.");
+    const board = await addLoginFn({ data: input });
     set(applyBoard(board));
   },
 

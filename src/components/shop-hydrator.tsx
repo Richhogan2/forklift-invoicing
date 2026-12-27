@@ -6,6 +6,7 @@ import { ShopHeader } from "@/components/shop-header";
 import { Button, Screen, TextInput } from "@/components/ui";
 import { useShop } from "@/lib/shop/store";
 import { enterDemo, isDemo, leaveDemo } from "@/lib/shop/demo";
+import { claimOwner, loginGate } from "@/lib/shop/api";
 
 export function ShopSync() {
   const { user, isPending } = useCurrentUserState();
@@ -158,17 +159,31 @@ export function ShopAccess({ children }: { children: ReactNode }) {
 
 export function SignInPanel() {
   const [error, setError] = useState("");
-  const [mode, setMode] = useState<"in" | "up">("in");
+  const [needsOwner, setNeedsOwner] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    let gone = false;
+    void loginGate()
+      .then((gate) => {
+        if (!gone) setNeedsOwner(gate.needsOwner);
+      })
+      .catch(() => {
+        if (!gone) setNeedsOwner(false);
+      });
+    return () => {
+      gone = true;
+    };
+  }, []);
+
   async function onShopLogin() {
     setError("");
     setBusy(true);
     try {
-      if (mode === "up") {
+      if (needsOwner) {
         if (name.trim().length < 2) {
           setError("Enter your name.");
           return;
@@ -177,29 +192,16 @@ export function SignInPanel() {
           setError("Use at least 8 characters.");
           return;
         }
-        const { error: signUpError } = await authClient.signUp.email({
-          email: email.trim(),
-          password,
-          name: name.trim(),
-        });
-        if (signUpError) {
-          const already = /exist/i.test(signUpError.message ?? "") || signUpError.code === "USER_ALREADY_EXISTS";
-          setError(
-            already
-              ? "That email is already a shop login. Switch to Sign in and use the same password."
-              : (signUpError.message ?? "Could not create the login."),
-          );
-          return;
-        }
-      } else {
-        const { error: signInError } = await authClient.signIn.email({
-          email: email.trim(),
-          password,
-        });
-        if (signInError) {
-          setError("That email or password does not match. Tap Create a shop login if this phone does not have one yet.");
-          return;
-        }
+        await claimOwner({ data: { name: name.trim(), email: email.trim(), password } });
+      }
+      const { error: signInError } = await authClient.signIn.email({
+        email: email.trim(),
+        password,
+      });
+      if (signInError) {
+        const locked = /too many tries/i.test(signInError.message ?? "");
+        setError(locked ? "Too many tries. Wait 15 minutes and try again." : "That email or password does not match.");
+        return;
       }
       await authClient.getSession();
     } catch (err) {
@@ -214,7 +216,9 @@ export function SignInPanel() {
       <ShopHeader title="Sign in" eyebrow="Service Desk" />
       <div className="mx-auto grid w-full max-w-sm gap-4">
       <p className="text-sm text-muted">
-        Dispatch and tech each sign in on their own phone, then join the same shop.
+        {needsOwner
+          ? "This database has no login yet. Create the shop owner, then name the shop."
+          : "Sign in with the email and password the shop owner gave you."}
       </p>
       {error ? <p className="text-sm text-danger">{error}</p> : null}
       <form
@@ -224,11 +228,8 @@ export function SignInPanel() {
           void onShopLogin();
         }}
       >
-        <h2 className="text-lg font-medium text-ink">Shop login</h2>
-        <p className="text-sm text-muted">
-          Make this login here. Use the email and password you create on this phone.
-        </p>
-        {mode === "up" ? (
+        <h2 className="text-lg font-medium text-ink">{needsOwner ? "Create the owner" : "Shop login"}</h2>
+        {needsOwner ? (
           <label className="block">
             <span className="mb-1 block text-sm font-medium text-ink">Name</span>
             <TextInput value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" placeholder="Your name" required className="bg-required" />
@@ -251,24 +252,14 @@ export function SignInPanel() {
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             type="password"
-            autoComplete={mode === "up" ? "new-password" : "current-password"}
+            autoComplete={needsOwner ? "new-password" : "current-password"}
             placeholder="Password"
             required
           />
         </label>
         <Button type="submit" className="w-full" disabled={busy}>
-          {busy ? "Checking" : mode === "up" ? "Create login" : "Sign in"}
+          {busy ? "Checking" : needsOwner ? "Create owner login" : "Sign in"}
         </Button>
-        <button
-          type="button"
-          className="text-sm font-medium text-ink underline"
-          onClick={() => {
-            setMode(mode === "up" ? "in" : "up");
-            setError("");
-          }}
-        >
-          {mode === "up" ? "Already have a shop login" : "Create a shop login"}
-        </button>
       </form>
       </div>
       <button
@@ -293,33 +284,34 @@ function JoinOrCreate({
   onRetry: () => void;
 }) {
   const createShop = useShop((state) => state.createShop);
-  const joinShop = useShop((state) => state.joinShop);
   const [name, setName] = useState("");
-  const [code, setCode] = useState("");
+  const [taken, setTaken] = useState(false);
   const [error, setError] = useState("");
-  const [pending, setPending] = useState<"create" | "join" | null>(null);
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    let gone = false;
+    void loginGate()
+      .then((gate) => {
+        if (!gone) setTaken(gate.shopTaken);
+      })
+      .catch(() => {
+        if (!gone) setTaken(false);
+      });
+    return () => {
+      gone = true;
+    };
+  }, []);
 
   async function onCreate() {
-    setPending("create");
+    setPending(true);
     setError("");
     try {
       await createShop(name);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the shop.");
     } finally {
-      setPending(null);
-    }
-  }
-
-  async function onJoin() {
-    setPending("join");
-    setError("");
-    try {
-      await joinShop(code);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not join the shop.");
-    } finally {
-      setPending(null);
+      setPending(false);
     }
   }
 
@@ -327,14 +319,16 @@ function JoinOrCreate({
     <div className="grid gap-4">
       <ShopHeader
         eyebrow="Service Desk"
-        title="Name your shop"
+        title={taken ? "Not on this shop" : "Name your shop"}
         onBack={onBack}
         backLabel="Home"
         trailing={<UserButton onDark />}
       />
-      <p className="text-sm text-muted">
-        The first person creates the shop and names it. It starts empty. Other phones join with the code.
-      </p>
+      {taken ? (
+        <p className="text-sm text-muted">This login is not on the shop. The owner has to add it in shop settings.</p>
+      ) : (
+        <p className="text-sm text-muted">Name the shop. This database holds one shop. Another company needs its own database.</p>
+      )}
       {loadError ? (
         <div className="grid gap-2">
           <p className="text-sm text-danger">{loadError}</p>
@@ -344,37 +338,18 @@ function JoinOrCreate({
         </div>
       ) : null}
       {error ? <p className="text-sm text-danger">{error}</p> : null}
-      <section className="rounded-xl border border-line bg-surface p-4">
-        <h2 className="text-lg font-medium text-ink">Create your shop</h2>
-        <label className="mt-3 block">
-          <span className="mb-1 block text-sm font-medium text-ink">Shop name</span>
-          <TextInput value={name} onChange={(event) => setName(event.target.value)} placeholder="Shop name" required />
-        </label>
-        <Button className="mt-3 w-full" disabled={pending !== null} onClick={() => void onCreate()}>
-          {pending === "create" ? "Creating" : "Create shop"}
-        </Button>
-      </section>
-      <section className="rounded-xl border border-line bg-surface p-4">
-        <h2 className="text-lg font-medium text-ink">Join with a code</h2>
-        <label className="mt-3 block">
-          <span className="mb-1 block text-sm font-medium text-ink">Shop code</span>
-          <TextInput
-            value={code}
-            onChange={(event) => setCode(event.target.value.toUpperCase())}
-            placeholder="ABC123"
-            autoCapitalize="characters"
-            required
-          />
-        </label>
-        <Button
-          variant="secondary"
-          className="mt-3 w-full"
-          disabled={pending !== null || code.trim().length < 4}
-          onClick={() => void onJoin()}
-        >
-          {pending === "join" ? "Joining" : "Join shop"}
-        </Button>
-      </section>
+      {taken ? null : (
+        <section className="rounded-xl border border-line bg-surface p-4">
+          <h2 className="text-lg font-medium text-ink">Create your shop</h2>
+          <label className="mt-3 block">
+            <span className="mb-1 block text-sm font-medium text-ink">Shop name</span>
+            <TextInput value={name} onChange={(event) => setName(event.target.value)} placeholder="Shop name" required />
+          </label>
+          <Button className="mt-3 w-full" disabled={pending} onClick={() => void onCreate()}>
+            {pending ? "Creating" : "Create shop"}
+          </Button>
+        </section>
+      )}
     </div>
   );
 }

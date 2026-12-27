@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { claimFirstOwner, createCredentialUser } from "@/lib/auth/shop-login.server";
 import { getSql, withTransaction } from "@/lib/db";
 import { parseBackup, type ShopBackup } from "@/lib/shop/backup";
 import { canAttachLine, unchangedWriteConflict, type WriteResult } from "@/lib/shop/line-guard";
@@ -227,6 +228,13 @@ async function ensureSchema(): Promise<void> {
       )
     `;
     await sql`create index if not exists doc_log_doc_idx on doc_log (shop_id, doc_kind, doc_id, created_at desc)`;
+    await sql`
+      create table if not exists login_attempts (
+        ip text primary key,
+        failures integer not null default 0,
+        locked_until timestamptz
+      )
+    `;
   })().catch((error) => {
     flag.__baySchema15 = undefined;
     throw error;
@@ -330,45 +338,6 @@ async function requireOwner(userId: string): Promise<string> {
   if (!member) throw new Error("Join a shop first.");
   if (member.role !== "owner") throw new Error("Only the shop owner can do that.");
   return member.shopId;
-}
-
-const INVITE_FAILS = 5;
-const INVITE_LOCK_MS = 15 * 60 * 1000;
-
-async function assertInviteAllowed(userId: string): Promise<void> {
-  const sql = await getSql();
-  const rows = await sql<{ failures: unknown; locked_until: unknown }>`
-    select failures, locked_until from invite_attempts where user_id = ${userId}
-  `;
-  const row = rows[0];
-  if (!row?.locked_until) return;
-  const locked = new Date(String(row.locked_until)).getTime();
-  if (Number.isNaN(locked)) return;
-  if (locked > Date.now()) throw new Error("Too many tries. Wait 15 minutes and try again.");
-  await sql`update invite_attempts set failures = 0, locked_until = null where user_id = ${userId}`;
-}
-
-async function recordInviteFailure(userId: string): Promise<void> {
-  const sql = await getSql();
-  const rows = await sql<{ failures: unknown }>`select failures from invite_attempts where user_id = ${userId}`;
-  const failures = (rows[0] ? num(rows[0].failures) : 0) + 1;
-  if (failures >= INVITE_FAILS) {
-    const until = new Date(Date.now() + INVITE_LOCK_MS).toISOString();
-    await sql`
-      insert into invite_attempts (user_id, failures, locked_until) values (${userId}, ${failures}, ${until}::timestamptz)
-      on conflict (user_id) do update set failures = ${failures}, locked_until = ${until}::timestamptz
-    `;
-    return;
-  }
-  await sql`
-    insert into invite_attempts (user_id, failures, locked_until) values (${userId}, ${failures}, null)
-    on conflict (user_id) do update set failures = ${failures}, locked_until = null
-  `;
-}
-
-async function clearInviteFailures(userId: string): Promise<void> {
-  const sql = await getSql();
-  await sql`delete from invite_attempts where user_id = ${userId}`;
 }
 
 function emptyBoard(): ShopBoard {
@@ -793,6 +762,26 @@ export const getBoard = createServerFn({ method: "GET" })
     return loadBoard(shopId, context.userId);
   });
 
+export const loginGate = createServerFn({ method: "POST" }).handler(async (): Promise<{ needsOwner: boolean; shopTaken: boolean }> => {
+  await ensureSchema();
+  const sql = await getSql();
+  const users = await sql<{ n: unknown }>`select count(*)::int as n from "user"`;
+  const shops = await sql<{ n: unknown }>`select count(*)::int as n from shops`;
+  return { needsOwner: num(users[0]?.n) === 0, shopTaken: num(shops[0]?.n) > 0 };
+});
+
+export const claimOwner = createServerFn({ method: "POST" })
+  .validator((input: { name: string; email: string; password: string }) => ({
+    name: text(input?.name, 80),
+    email: text(input?.email, 160).toLowerCase(),
+    password: typeof input?.password === "string" ? input.password : "",
+  }))
+  .handler(async ({ data }): Promise<{ ok: true }> => {
+    await ensureSchema();
+    await claimFirstOwner(data);
+    return { ok: true };
+  });
+
 export const createShop = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((name: string) => text(name, 80))
@@ -800,20 +789,16 @@ export const createShop = createServerFn({ method: "POST" })
     if (!name) throw new Error("Enter a shop name.");
     if (await shopIdFor(context.userId)) throw new Error("This account is already in a shop.");
     await ensureSchema();
-    const sql = await getSql();
     const id = crypto.randomUUID();
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const code = inviteCode();
-      try {
-        await sql`insert into shops (id, name, invite_code, doc_prefix, samples_version) values (${id}, ${name}, ${code}, ${namePrefix(name)}, 6)`;
-        await sql`insert into shop_members (shop_id, user_id, role) values (${id}, ${context.userId}, 'owner')`;
-        return loadBoard(id, context.userId);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "";
-        if (!message.toLowerCase().includes("invite_code") && !message.toLowerCase().includes("unique")) throw error;
-      }
-    }
-    throw new Error("Could not create the shop. Try again.");
+    const code = inviteCode();
+    await withTransaction(async (sql) => {
+      await sql`lock table shops in exclusive mode`;
+      const existing = await sql<{ n: unknown }>`select count(*)::int as n from shops`;
+      if (num(existing[0]?.n) > 0) throw new Error("This database already has its shop. Another company needs its own database.");
+      await sql`insert into shops (id, name, invite_code, doc_prefix, samples_version) values (${id}, ${name}, ${code}, ${namePrefix(name)}, 6)`;
+      await sql`insert into shop_members (shop_id, user_id, role) values (${id}, ${context.userId}, 'owner')`;
+    });
+    return loadBoard(id, context.userId);
   });
 
 export const joinShop = createServerFn({ method: "POST" })
@@ -823,20 +808,8 @@ export const joinShop = createServerFn({ method: "POST" })
     if (!/^[A-Z0-9]{6}$/.test(next)) throw new Error("Enter the shop code.");
     return next;
   })
-  .handler(async ({ context, data: code }): Promise<ShopBoard> => {
-    if (!code) throw new Error("Enter the shop code.");
-    if (await shopIdFor(context.userId)) throw new Error("This account is already in a shop.");
-    await assertInviteAllowed(context.userId);
-    const sql = await getSql();
-    const shops = await sql<{ id: string }>`select id from shops where invite_code = ${code} limit 1`;
-    const shopId = shops[0]?.id;
-    if (!shopId) {
-      await recordInviteFailure(context.userId);
-      throw new Error("That code does not match a shop.");
-    }
-    await sql`insert into shop_members (shop_id, user_id, role) values (${shopId}, ${context.userId}, 'tech')`;
-    await clearInviteFailures(context.userId);
-    return loadBoard(shopId, context.userId);
+  .handler(async (): Promise<ShopBoard> => {
+    throw new Error("The owner adds people. A shop code cannot be used to join.");
   });
 
 export const createJob = createServerFn({ method: "POST" })
@@ -1777,6 +1750,32 @@ export const removeMember = createServerFn({ method: "POST" })
     if (!rows[0]) throw new Error("That person is not in this shop.");
     if (roleOf(rows[0].role) === "owner") throw new Error("You can't remove an owner.");
     await sql`delete from shop_members where shop_id = ${shopId} and user_id = ${userId}`;
+    return loadBoard(shopId, context.userId);
+  });
+
+export const addLogin = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { name: string; email: string; password: string; role: ShopRole }) => {
+    const role = input?.role === "dispatcher" ? "dispatcher" : "tech";
+    return {
+      name: text(input?.name, 80),
+      email: text(input?.email, 160).toLowerCase(),
+      password: typeof input?.password === "string" ? input.password : "",
+      role,
+    };
+  })
+  .handler(async ({ context, data }): Promise<ShopBoard> => {
+    const shopId = await requireOwner(context.userId);
+    const userId = await createCredentialUser(data);
+    const sql = await getSql();
+    const usedRows = await sql<{ short_code: string | null }>`select short_code from shop_members where shop_id = ${shopId}`;
+    const code = nextShortCode(data.name, data.email, usedRows.map((row) => String(row.short_code ?? "")));
+    try {
+      await sql`insert into shop_members (shop_id, user_id, role, short_code) values (${shopId}, ${userId}, ${data.role}, ${code})`;
+    } catch (error) {
+      await sql`delete from "user" where id = ${userId}`;
+      throw error;
+    }
     return loadBoard(shopId, context.userId);
   });
 

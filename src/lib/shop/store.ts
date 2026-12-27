@@ -32,6 +32,7 @@ import {
   setIntakeStatus as setIntakeStatusFn,
   setMemberCode as setMemberCodeFn,
   setMemberRole as setMemberRoleFn,
+  setLoginPassword as setLoginPasswordFn,
   startJob as startJobFn,
   acknowledgeDecision as acknowledgeDecisionFn,
   dismissDecision as dismissDecisionFn,
@@ -42,6 +43,7 @@ import {
   type ShopMember,
   type ShopRole,
 } from "@/lib/shop/api";
+import { passwordError, removeAccessError, roleChangeError } from "@/lib/shop/access";
 import type {
   Company,
   Job,
@@ -139,6 +141,7 @@ type ShopState = {
   resetInvite: () => Promise<void>;
   removeMember: (userId: string) => Promise<void>;
   setMemberRole: (userId: string, role: ShopRole) => Promise<void>;
+  setLoginPassword: (userId: string, password: string) => Promise<void>;
   setMemberCode: (userId: string, code: string) => Promise<void>;
   resolveDecision: (id: string, choice: "phone" | "shop") => Promise<void>;
   clearSession: () => void;
@@ -677,7 +680,7 @@ export const useShop = create<ShopState>((set, get) => ({
   addLogin: async (input) => {
     if (isDemo()) {
       const state = get();
-      if (state.role !== "owner") throw new Error("Only the shop owner can add a login.");
+      if (state.role !== "owner") throw new Error("Only an administrator can add a login.");
       const email = input.email.trim().toLowerCase();
       if (state.members.some((member) => member.email.toLowerCase() === email)) throw new Error("That email is already a login.");
       set({
@@ -1376,8 +1379,10 @@ export const useShop = create<ShopState>((set, get) => ({
 
   removeMember: async (userId) => {
     if (isDemo()) {
-      if (userId === "demo") throw new Error("The demo user stays.");
-      set({ members: get().members.filter((member) => member.userId !== userId) });
+      const state = get();
+      const error = removeAccessError(state.userId, state.members, userId);
+      if (error) throw new Error(error);
+      set({ members: state.members.filter((member) => member.userId !== userId) });
       saveDemoFromState();
       return;
     }
@@ -1388,13 +1393,24 @@ export const useShop = create<ShopState>((set, get) => ({
 
   setMemberRole: async (userId, role) => {
     if (isDemo()) {
-      if (userId === "demo") throw new Error("The demo user stays the owner.");
-      set({ members: get().members.map((member) => (member.userId === userId ? { ...member, role } : member)) });
+      const state = get();
+      const error = roleChangeError(state.userId, state.members, userId, role);
+      if (error) throw new Error(error);
+      set({ members: state.members.map((member) => (member.userId === userId ? { ...member, role } : member)) });
       saveDemoFromState();
       return;
     }
     if (!needOnline()) return;
     const board = await setMemberRoleFn({ data: { userId, role } });
+    set(applyBoard(board));
+  },
+
+  setLoginPassword: async (userId, password) => {
+    const problem = passwordError(password);
+    if (problem) throw new Error(problem);
+    if (isDemo()) throw new Error("The demo does not save passwords.");
+    if (!needOnline()) throw new Error("That needs a connection.");
+    const board = await setLoginPasswordFn({ data: { userId, password } });
     set(applyBoard(board));
   },
 

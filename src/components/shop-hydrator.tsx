@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { authClient } from "@/lib/auth/client";
 import { UserButton } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
@@ -262,6 +263,7 @@ export function SignInPanel() {
         </Button>
       </form>
       </div>
+      <LoginHelp needsOwner={needsOwner} />
       <button
         type="button"
         className="fixed right-4 z-20 text-xs text-muted"
@@ -271,6 +273,53 @@ export function SignInPanel() {
         Demo
       </button>
     </>
+  );
+}
+
+function LoginHelp({ needsOwner }: { needsOwner: boolean }) {
+  return (
+    <Dialog.Root>
+      <Dialog.Trigger asChild>
+        <button
+          type="button"
+          className="fixed left-4 z-20 text-xs text-muted"
+          style={{ bottom: "max(1rem, env(safe-area-inset-bottom))" }}
+        >
+          Help
+        </button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="no-print fixed inset-0 z-40 bg-ink/40" />
+        <Dialog.Content className="sheet no-print rounded-xl border border-line bg-surface p-4 shadow-none">
+          <Dialog.Title className="text-lg font-medium text-ink">{needsOwner ? "New database" : "Shop login"}</Dialog.Title>
+          <Dialog.Description className="mt-1 text-sm text-muted">
+            {needsOwner
+              ? "This database has no login yet."
+              : "Ask the administrator for your email and password."}
+          </Dialog.Description>
+          <div className="mt-3 grid gap-2 text-sm text-ink">
+            {needsOwner ? (
+              <>
+                <p>Create the administrator here and write the password down. This app cannot recover it.</p>
+                <p>Then name the shop. In Settings, add an email and password for each person.</p>
+                <p>Administrator can do everything, including financials and other people's logins. Add more than one so it is not one person's job.</p>
+                <p>Dispatcher runs the desk. Tech works the jobs.</p>
+                <p>The database was chosen when this copy of the app was deployed. This screen cannot connect a different one.</p>
+              </>
+            ) : (
+              <>
+                <p>This screen cannot reset a password or create a login.</p>
+                <p>The administrator adds people in Settings, chooses a role, and can change a password or remove a login.</p>
+                <p>An administrator can do everything, including financials. Dispatcher runs the desk. Tech works the jobs.</p>
+              </>
+            )}
+          </div>
+          <Dialog.Close asChild>
+            <Button className="mt-4 w-full">Done</Button>
+          </Dialog.Close>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 

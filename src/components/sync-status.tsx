@@ -28,7 +28,7 @@ export function SyncStatus({ jobId }: { jobId?: string }) {
       {mine.map((conflict) => (
         <div key={conflict.id} className="mt-2 border-t border-line pt-2">
           <p>{conflict.message}</p>
-          {conflict.canKeep ? <p className="mt-1 text-muted">Waiting for the owner to choose which copy to keep.</p> : null}
+          {conflict.canKeep ? <p className="mt-1 text-muted">Waiting for an administrator to choose which copy to keep.</p> : null}
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" className="min-h-11 rounded-lg border border-line px-3 text-sm font-medium" onClick={() => void useShopCopy(conflict.id)}>
               Use the shop copy
@@ -39,7 +39,7 @@ export function SyncStatus({ jobId }: { jobId?: string }) {
       {notices.map((notice) => (
         <p key={notice.id} className="mt-2 border-t border-line pt-2">
           {notice.summary}
-          {role === "owner" ? "" : " The owner can see this under Decisions."}
+          {role === "owner" ? "" : " An administrator can see this under Decisions."}
         </p>
       ))}
     </div>

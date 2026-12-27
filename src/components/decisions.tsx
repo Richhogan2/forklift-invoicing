@@ -10,7 +10,7 @@ export function Decisions() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
 
-  if (role !== "owner") return <p className="mt-5 text-sm text-muted">Only the shop owner can settle these.</p>;
+  if (role !== "owner") return <p className="mt-5 text-sm text-muted">Only an administrator can settle these.</p>;
   if (decisions.length === 0) return <p className="mt-5 text-sm text-muted">Nothing is waiting on you.</p>;
 
   async function choose(id: string, choice: "phone" | "shop") {

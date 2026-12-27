@@ -1,8 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { claimFirstOwner, createCredentialUser } from "@/lib/auth/shop-login.server";
+import { claimFirstOwner, createCredentialUser, setCredentialPassword } from "@/lib/auth/shop-login.server";
 import { getSql, withTransaction } from "@/lib/db";
 import { parseBackup, type ShopBackup } from "@/lib/shop/backup";
+import { parseRole, removeAccessError, roleChangeError } from "@/lib/shop/access";
 import { canAttachLine, unchangedWriteConflict, type WriteResult } from "@/lib/shop/line-guard";
 import { duplicateOrderNumber, insertPartsOrder } from "@/lib/shop/parts-order-write";
 import { namePrefix, nextShortCode, personInitials, lineCode } from "@/lib/shop/prefix";
@@ -287,8 +288,7 @@ async function logsFor(shopId: string, kind: "po" | "parts"): Promise<Map<string
 }
 
 function roleOf(value: unknown): ShopRole {
-  if (value === "owner" || value === "dispatcher") return value;
-  return "tech";
+  return parseRole(value);
 }
 
 async function openJob(sql: Awaited<ReturnType<typeof getSql>>, shopId: string, jobId: string) {
@@ -329,14 +329,14 @@ async function requireShop(userId: string): Promise<string> {
 async function requireEditor(userId: string): Promise<string> {
   const member = await membershipFor(userId);
   if (!member) throw new Error("Join a shop first.");
-  if (member.role === "tech") throw new Error("Only the shop owner or a dispatcher can do that.");
+  if (member.role === "tech") throw new Error("Only an administrator or a dispatcher can do that.");
   return member.shopId;
 }
 
 async function requireOwner(userId: string): Promise<string> {
   const member = await membershipFor(userId);
   if (!member) throw new Error("Join a shop first.");
-  if (member.role !== "owner") throw new Error("Only the shop owner can do that.");
+  if (member.role !== "owner") throw new Error("Only an administrator can do that.");
   return member.shopId;
 }
 
@@ -1742,21 +1742,24 @@ export const removeMember = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data: userId }): Promise<ShopBoard> => {
     const shopId = await requireOwner(context.userId);
-    if (userId === context.userId) throw new Error("You can't remove yourself.");
-    const sql = await getSql();
-    const rows = await sql<{ role: string }>`
-      select role from shop_members where shop_id = ${shopId} and user_id = ${userId}
-    `;
-    if (!rows[0]) throw new Error("That person is not in this shop.");
-    if (roleOf(rows[0].role) === "owner") throw new Error("You can't remove an owner.");
-    await sql`delete from shop_members where shop_id = ${shopId} and user_id = ${userId}`;
+    await withTransaction(async (sql) => {
+      const rows = await sql<{ user_id: string; role: string }>`
+        select user_id, role from shop_members where shop_id = ${shopId} for update
+      `;
+      const people = rows.map((row) => ({ userId: row.user_id, role: roleOf(row.role) }));
+      const error = removeAccessError(context.userId, people, userId);
+      if (error) throw new Error(error);
+      await sql`delete from shop_members where shop_id = ${shopId} and user_id = ${userId}`;
+      await sql`delete from "session" where "userId" = ${userId}`;
+      await sql`delete from "account" where "userId" = ${userId} and "providerId" = 'credential'`;
+    });
     return loadBoard(shopId, context.userId);
   });
 
 export const addLogin = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: { name: string; email: string; password: string; role: ShopRole }) => {
-    const role = input?.role === "dispatcher" ? "dispatcher" : "tech";
+    const role = parseRole(input?.role);
     return {
       name: text(input?.name, 80),
       email: text(input?.email, 160).toLowerCase(),
@@ -1783,20 +1786,39 @@ export const setMemberRole = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: { userId: string; role: ShopRole }) => {
     const userId = text(input?.userId, 80);
-    const role = input?.role === "dispatcher" ? "dispatcher" : "tech";
+    const role = parseRole(input?.role);
     if (!userId) throw new Error("Choose a person.");
     return { userId, role };
   })
   .handler(async ({ context, data }): Promise<ShopBoard> => {
     const shopId = await requireOwner(context.userId);
-    if (data.userId === context.userId) throw new Error("You can't change your own role.");
+    await withTransaction(async (sql) => {
+      const rows = await sql<{ user_id: string; role: string }>`
+        select user_id, role from shop_members where shop_id = ${shopId} for update
+      `;
+      const people = rows.map((row) => ({ userId: row.user_id, role: roleOf(row.role) }));
+      const error = roleChangeError(context.userId, people, data.userId, data.role);
+      if (error) throw new Error(error);
+      await sql`update shop_members set role = ${data.role} where shop_id = ${shopId} and user_id = ${data.userId}`;
+    });
+    return loadBoard(shopId, context.userId);
+  });
+
+export const setLoginPassword = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { userId: string; password: string }) => {
+    const userId = text(input?.userId, 80);
+    if (!userId) throw new Error("Choose a person.");
+    return { userId, password: typeof input?.password === "string" ? input.password : "" };
+  })
+  .handler(async ({ context, data }): Promise<ShopBoard> => {
+    const shopId = await requireOwner(context.userId);
     const sql = await getSql();
-    const rows = await sql<{ role: string }>`
-      select role from shop_members where shop_id = ${shopId} and user_id = ${data.userId}
+    const rows = await sql<{ user_id: string }>`
+      select user_id from shop_members where shop_id = ${shopId} and user_id = ${data.userId} limit 1
     `;
     if (!rows[0]) throw new Error("That person is not in this shop.");
-    if (roleOf(rows[0].role) === "owner") throw new Error("You can't change an owner.");
-    await sql`update shop_members set role = ${data.role} where shop_id = ${shopId} and user_id = ${data.userId}`;
+    await setCredentialPassword(data.userId, data.password);
     return loadBoard(shopId, context.userId);
   });
 

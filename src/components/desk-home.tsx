@@ -124,7 +124,7 @@ export function DeskHome({ tab, order }: { tab: HomeTab | null; order: string | 
         />
         {open && !canOpen(tab, role) ? (
           <p className="mt-5 text-sm text-muted">
-            {tab === "financials" || tab === "decisions" ? "Only the shop owner can see that." : "Only the shop owner or a dispatcher can see that."}
+            {tab === "financials" || tab === "decisions" ? "Only an administrator can see that." : "Only an administrator or a dispatcher can see that."}
           </p>
         ) : null}
         {open && canOpen(tab, role) ? <Panel tab={tab} order={order} /> : null}

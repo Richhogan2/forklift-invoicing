@@ -1,5 +1,6 @@
 import { hashPassword } from "better-auth/crypto";
 import { getSql, withTransaction } from "@/lib/db";
+import { passwordError } from "@/lib/shop/access";
 
 export type NewLogin = {
   name: string;
@@ -45,6 +46,25 @@ export async function createCredentialUser(input: NewLogin): Promise<string> {
     values (${accountId}, ${userId}, 'credential', ${userId}, ${hash}, now(), now())
   `;
   return userId;
+}
+
+export async function setCredentialPassword(userId: string, password: string): Promise<void> {
+  const problem = passwordError(password);
+  if (problem) throw new Error(problem);
+  const hash = await hashPassword(password);
+  const sql = await getSql();
+  const accounts = await sql<{ id: string }>`
+    select id from "account" where "userId" = ${userId} and "providerId" = 'credential' limit 1
+  `;
+  if (accounts[0]) {
+    await sql`update "account" set password = ${hash}, "updatedAt" = now() where id = ${accounts[0].id}`;
+  } else {
+    await sql`
+      insert into "account" ("id", "accountId", "providerId", "userId", "password", "createdAt", "updatedAt")
+      values (${crypto.randomUUID()}, ${userId}, 'credential', ${userId}, ${hash}, now(), now())
+    `;
+  }
+  await sql`delete from "session" where "userId" = ${userId}`;
 }
 
 export async function claimFirstOwner(input: NewLogin): Promise<void> {

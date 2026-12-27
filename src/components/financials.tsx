@@ -50,7 +50,7 @@ export function Financials() {
     setPm(pmBooks(jobs));
   }, [frame, role, jobs, partsOrders, purchaseOrders, members]);
   if (role !== "owner" || blocked) {
-    return <p className="mt-5 text-sm text-muted">Only the shop owner can see financials.</p>;
+    return <p className="mt-5 text-sm text-muted">Only an administrator can see financials.</p>;
   }
   if (!books || !pm) return <p className="mt-5 text-sm text-muted">Loading</p>;
   const split = books.labor + books.parts;

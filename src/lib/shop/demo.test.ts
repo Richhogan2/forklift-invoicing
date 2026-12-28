@@ -12,6 +12,9 @@ test("the demo shop is a full sample and stays off the real database", () => {
   assert.equal(demo.purchaseOrders.length, 20);
   assert.equal(demo.partsOrders.length, 20);
   assert.equal(demo.members[0]?.role, "owner");
+  assert.deepEqual(demo.members.map((member) => member.role), ["owner", "dispatcher", "tech"]);
+  assert.ok(demo.jobs.some((job) => job.assignedUserId === "demo-tech" && job.status === "pending"));
+  assert.ok(demo.jobs.some((job) => job.assignedUserId === "demo-tech" && job.status === "new"));
   assert.ok(demo.jobs.some((job) => job.status === "pending" && job.workNotes.length > 40));
   assert.ok(demo.jobs.some((job) => job.orderType === "pm"));
   assert.ok(demo.partsOrders.every((order) => order.lines[0] && order.lines[0].cost < order.lines[0].price));

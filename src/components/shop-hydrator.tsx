@@ -6,7 +6,7 @@ import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { ShopHeader } from "@/components/shop-header";
 import { Button, Screen, TextInput } from "@/components/ui";
 import { useShop } from "@/lib/shop/store";
-import { enterDemo, isDemo, leaveDemo } from "@/lib/shop/demo";
+import { DEMO_ACTORS, enterDemo, isDemo, leaveDemo, setDemoActor } from "@/lib/shop/demo";
 import { claimOwner, loginGate } from "@/lib/shop/api";
 
 export function ShopSync() {
@@ -82,6 +82,7 @@ export function ShopAccess({ children }: { children: ReactNode }) {
   const error = useShop((state) => state.error);
   const refresh = useShop((state) => state.refresh);
   const [homeAnyway, setHomeAnyway] = useState(false);
+  const userId = useShop((state) => state.userId);
 
   if (isDemo()) {
     if (!ready) {
@@ -104,6 +105,27 @@ export function ShopAccess({ children }: { children: ReactNode }) {
             Leave demo
           </button>
         </p>
+        <div className="mb-3 grid grid-cols-3 gap-2">
+          {DEMO_ACTORS.map((person) => {
+            const selected = userId === person.userId;
+            const label = person.role === "owner" ? "Admin" : person.role === "dispatcher" ? "Dispatcher" : "Tech";
+            return (
+              <button
+                key={person.userId}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setDemoActor(person.userId)}
+                className={
+                  selected
+                    ? "min-h-11 rounded-sm bg-accent text-sm font-medium text-accent-fg"
+                    : "min-h-11 rounded-sm border border-line bg-surface text-sm font-medium text-ink"
+                }
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
         {children}
       </Screen>
     );

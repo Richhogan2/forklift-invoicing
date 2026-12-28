@@ -14,7 +14,13 @@ import type {
 
 const FLAG = "service-desk-demo";
 const DATA = "service-desk-demo-data";
-const DEMO_VERSION = 3;
+const DEMO_VERSION = 4;
+
+export const DEMO_ACTORS: ShopMember[] = [
+  { userId: "demo-admin", name: "Avery Admin", email: "admin@demoshop.example", role: "owner", shortCode: "AA" },
+  { userId: "demo-dispatch", name: "Dana Desk", email: "desk@demoshop.example", role: "dispatcher", shortCode: "DD" },
+  { userId: "demo-tech", name: "Terry Tech", email: "tech@demoshop.example", role: "tech", shortCode: "TT" },
+];
 
 export type DemoBoard = {
   settings: ShopSettings;
@@ -138,8 +144,8 @@ export function demoSeed(): DemoBoard {
       qbSentAt: null,
       qbSentHash: null,
       paidAt: null,
-      assignedUserId: index % 2 === 0 ? "demo" : "",
-      assignedName: index % 2 === 0 ? "Demo" : "",
+      assignedUserId: DEMO_ACTORS[index % DEMO_ACTORS.length].userId,
+      assignedName: DEMO_ACTORS[index % DEMO_ACTORS.length].name,
     };
   });
 
@@ -206,7 +212,7 @@ export function demoSeed(): DemoBoard {
 
   const decisions: ShopDecision[] = [0, 1].map((index) => ({
     id: `demo-decision-${index + 1}`,
-    userId: "demo",
+    userId: "demo-admin",
     person: "Demo",
     docKind: "job",
     docId: jobs[index].id,
@@ -236,7 +242,7 @@ export function demoSeed(): DemoBoard {
     companies,
     partsOrders,
     decisions,
-    members: [{ userId: "demo", name: "Demo", email: "demo@example.com", role: "owner", shortCode: "DM" }],
+    members: DEMO_ACTORS,
     inviteCode: "DEMO01",
   };
 }
@@ -247,6 +253,20 @@ function storage(): Storage | null {
   } catch {
     return null;
   }
+}
+
+const ACTOR = "service-desk-demo-actor";
+
+export function demoActor(): ShopMember {
+  const id = storage()?.getItem(ACTOR);
+  return DEMO_ACTORS.find((person) => person.userId === id) ?? DEMO_ACTORS[0];
+}
+
+export function setDemoActor(userId: string): void {
+  const person = DEMO_ACTORS.find((item) => item.userId === userId);
+  if (!person || person.userId === demoActor().userId) return;
+  storage()?.setItem(ACTOR, person.userId);
+  window.location.assign("/");
 }
 
 export function isDemo(): boolean {

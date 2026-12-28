@@ -41,6 +41,7 @@ export function DispatchDesk() {
   const [orderType, setOrderType] = useState<OrderType>("repair");
   const [assignedUserId, setAssignedUserId] = useState("");
   const members = useShop((state) => state.members);
+  const role = useShop((state) => state.role);
   const [customerMode, setCustomerMode] = useState<"new" | "existing">("existing");
   const [showCustomer, setShowCustomer] = useState(false);
   const [linkedTrucks, setLinkedTrucks] = useState<TruckPick[]>([]);
@@ -173,7 +174,7 @@ export function DispatchDesk() {
               ))}
             </div>
           </fieldset>
-          {members.length > 0 ? (
+          {role !== "tech" && members.length > 0 ? (
             <Field label="Link to">
               <select
                 value={assignedUserId}

@@ -64,7 +64,7 @@ import { personInitials, lineCode, setActivePrefix } from "@/lib/shop/prefix";
 import { addOp, readCache, readConflicts, readQueue, takeLocalNumber, writeCache, writeConflicts, writeQueue } from "@/lib/shop/offline-db";
 import { unpricedPartCount } from "@/lib/shop/books";
 import { browserOnline, decide, decisionView, isOfflineError, mergeJobs, mergeOrders, queueAfterSend, releaseSend, type QueuedOp, type SyncConflict } from "@/lib/shop/offline";
-import { isDemo, readDemo, writeDemo, type DemoBoard } from "@/lib/shop/demo";
+import { demoActor, isDemo, readDemo, writeDemo, type DemoBoard } from "@/lib/shop/demo";
 
 type JobPatch = Partial<
   Pick<
@@ -585,6 +585,7 @@ export const useShop = create<ShopState>((set, get) => ({
     if (isDemo()) {
       if (!force && (editing() || pendingSaves.size > 0)) return;
       const saved = readDemo();
+      const actor = demoActor();
       const board = {
         shop: {
           id: "demo",
@@ -598,8 +599,8 @@ export const useShop = create<ShopState>((set, get) => ({
           inviteCode: saved.inviteCode,
           docPrefix: saved.settings.docPrefix,
         },
-        role: "owner" as const,
-        shortCode: "DM",
+        role: actor.role,
+        shortCode: actor.shortCode,
         members: saved.members,
         jobs: saved.jobs,
         purchaseOrders: saved.purchaseOrders,
@@ -609,9 +610,9 @@ export const useShop = create<ShopState>((set, get) => ({
       };
       set({
         ...applyBoard(board),
-        userId: "demo",
-        userName: "Demo",
-        userEmail: "demo@example.com",
+        userId: actor.userId,
+        userName: actor.name,
+        userEmail: actor.email,
         ready: true,
         offline: true,
         syncing: false,

@@ -377,7 +377,7 @@ export function DispatchDesk() {
               ))}
             </div>
             <p className="mt-2 text-sm text-faint">
-              Completed is set when the customer signs, unless a part still needs a price. The office closes it after the prices are in.
+              If a part still has no price, the signature saves the invoice as Pending with those parts at $0. An administrator or dispatcher adds the prices and closes it.
             </p>
           </fieldset>
           <Button type="submit" className="w-full" disabled={saving}>

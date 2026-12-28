@@ -191,6 +191,21 @@ test("a different signature is kept for review", () => {
   if (step.type === "conflict") assert.equal(step.canKeep, false);
 });
 
+test("a signed invoice with a zero part price is pending", () => {
+  const op: QueuedOp = { id: "sig", kind: "signature", jobId: "job-1", signature: "data:image/png;base64,abc", signerName: "Pat" };
+  const local = job({
+    status: "pending",
+    signature: "data:image/png;base64,abc",
+    signerName: "Pat",
+    signedAt: "2026-12-27T12:00:00.000Z",
+    parts: [part({ partNumber: "SEAL", description: "Seal", price: 0 })],
+  });
+  const [merged] = mergeJobs([job({ status: "new", parts: local.parts })], [local], [op]);
+  assert.equal(merged?.status, "pending");
+  assert.equal(merged?.parts[0]?.price, 0);
+  assert.equal(merged?.completedAt, null);
+});
+
 test("a signature stays open while a part has no price", () => {
   const op: QueuedOp = { id: "sig", kind: "signature", jobId: "job-1", signature: "data:image/png;base64,abc", signerName: "Pat" };
   const local = job({

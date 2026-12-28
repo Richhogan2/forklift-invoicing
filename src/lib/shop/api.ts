@@ -1347,7 +1347,7 @@ export const completeJob = createServerFn({ method: "POST" })
     const needsPrice = Number(waiting[0]?.n ?? 0) > 0;
     if (needsPrice) {
       await sql`
-        update jobs set signature = ${data.signature}, signer_name = ${data.signerName}, signed_at = coalesce(signed_at, now())
+        update jobs set status = 'pending', completed_at = null, signature = ${data.signature}, signer_name = ${data.signerName}, signed_at = coalesce(signed_at, now())
         where id = ${data.id} and shop_id = ${shopId} and status <> 'completed'
       `;
       return;

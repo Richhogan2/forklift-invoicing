@@ -191,7 +191,10 @@ export function JobCard({ job, from }: { job: Job; from: HomeTab }) {
         <time dateTime={job.createdAt} className="text-faint">
           {timeLabel(job.createdAt)}
         </time>
-        {job.startedAt ? <span className="font-medium tabular-nums text-ink">{money(total)}</span> : null}
+        <span className="text-right">
+          {job.startedAt ? <span className="font-medium tabular-nums text-ink">{money(total)}</span> : null}
+          {needsPrice ? <span className="mt-1 block font-medium text-ink">Parts $0</span> : null}
+        </span>
       </div>
       <QbNoticeBanner compact notice={workOrderQbNotice(job)} sentAt={job.qbSentAt} />
     </Link>

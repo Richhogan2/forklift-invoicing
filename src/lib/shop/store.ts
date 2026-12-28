@@ -1167,7 +1167,7 @@ export const useShop = create<ShopState>((set, get) => ({
     const needsPrice = unpricedPartCount(current.parts) > 0;
     const saved: Job = {
       ...current,
-      status: needsPrice ? current.status : "completed",
+      status: needsPrice ? "pending" : "completed",
       signature,
       signerName: signerName.trim(),
       signedAt: now,

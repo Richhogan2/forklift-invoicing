@@ -207,6 +207,8 @@ export type Job = {
   qbSentAt: string | null;
   qbSentHash: string | null;
   paidAt: string | null;
+  assignedUserId: string;
+  assignedName: string;
 };
 
 export type ShopSettings = {
@@ -240,6 +242,7 @@ export type NewJobInput = {
   pmPlan: PmPlan | null;
   description: string;
   status: "new" | "pending";
+  assignedUserId: string;
 };
 
 export type Company = {

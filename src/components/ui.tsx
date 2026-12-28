@@ -187,6 +187,7 @@ export function JobCard({ job, from }: { job: Job; from: HomeTab }) {
         <p className="text-sm text-muted">{job.customerName}</p>
       ) : null}
       <p className="mt-1 line-clamp-2 text-sm text-muted">{job.description}</p>
+      {job.assignedName ? <p className="mt-1 text-sm text-ink">Linked to {job.assignedName}</p> : null}
       <div className="mt-3 flex items-center justify-between gap-3 text-sm">
         <time dateTime={job.createdAt} className="text-faint">
           {timeLabel(job.createdAt)}

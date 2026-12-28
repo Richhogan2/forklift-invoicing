@@ -35,8 +35,10 @@ import { SendToQb } from "@/components/send-to-qb";
 import { CustomerMap, ServiceArea } from "@/components/service-area";
 import { SettingsButton } from "@/components/settings-dialog";
 import { TechDesk } from "@/components/tech-desk";
+import { JobCard } from "@/components/ui";
 import { UserButton } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
+import { assignedCounts } from "@/lib/shop/assign";
 import { isDemo } from "@/lib/shop/demo";
 import { useShop } from "@/lib/shop/store";
 import { HOME_SECTIONS, HOME_TABS, type HomeTab } from "@/lib/shop/types";
@@ -67,12 +69,12 @@ const TAB_ICONS: Record<HomeTab, LucideIcon> = {
   "planned-maintenance": Wrench,
 };
 
-function Panel({ tab, order }: { tab: HomeTab; order: string | null }) {
+function Panel({ tab, order, list }: { tab: HomeTab; order: string | null; list: "new" | "pending" | null }) {
   if (tab === "create-wo") return <DispatchDesk />;
   if (tab === "create-po") return <CreatePo />;
   if (tab === "create-company") return <CreateCompany />;
   if (tab === "create-parts") return <CreatePartsOrder />;
-  if (tab === "find-wo") return <TechDesk />;
+  if (tab === "find-wo") return <TechDesk initialFilter={list ?? "all"} />;
   if (tab === "find-po") return <FindPo />;
   if (tab === "find-parts") return <FindPartsOrder orderId={order} />;
   if (tab === "find-company") return <FindCompany />;
@@ -89,25 +91,57 @@ function Panel({ tab, order }: { tab: HomeTab; order: string | null }) {
   return null;
 }
 
-export function DeskHome({ tab, order }: { tab: HomeTab | null; order: string | null }) {
+export function DeskHome({ tab, order, list }: { tab: HomeTab | null; order: string | null; list: "new" | "pending" | null }) {
   const navigate = useNavigate();
   const { user, isPending } = useCurrentUserState();
   const ready = useShop((state) => state.ready);
   const shopId = useShop((state) => state.shopId);
   const role = useShop((state) => state.role);
+  const userId = useShop((state) => state.userId);
   const decisions = useShop((state) => state.decisions);
   const jobs = useShop((state) => state.jobs);
   const shopName = useShop((state) => state.settings.shopName);
   const demo = isDemo();
   const open = demo ? ready && !!shopId : !isPending && !!user && ready && !!shopId;
-  const fresh = jobs.filter((job) => job.status === "new").length;
-  const waiting = jobs.filter((job) => job.status === "pending").length;
+  const editor = role === "owner" || role === "dispatcher";
+  const counts = assignedCounts(jobs, userId, editor);
+  const homeSearch = { tab: null, order: null, list: null };
   useEffect(() => {
     document.title = shopName || "Service Desk";
   }, [shopName]);
 
   function openTab(next: HomeTab) {
-    void navigate({ to: "/", search: { tab: next, order: null } });
+    void navigate({ to: "/", search: { tab: next, order: null, list: null } });
+  }
+
+  function openCounts(status: "new" | "pending") {
+    if (editor) void navigate({ to: "/", search: { tab: "find-wo", order: null, list: status } });
+    else void navigate({ to: "/", search: { tab: null, order: null, list: status } });
+  }
+
+  if (!tab && list && !editor) {
+    const mine = jobs.filter((job) => job.assignedUserId === userId && job.status === list);
+    return (
+      <>
+        <ShopHeader
+          eyebrow={shopName || "Service Desk"}
+          title={list === "new" ? "New work orders" : "Pending"}
+          onBack={() => {
+            void navigate({ to: "/", search: homeSearch });
+          }}
+          trailing={<SettingsButton />}
+        />
+        {mine.length === 0 ? (
+          <p className="mt-5 text-sm text-muted">None of these are linked to you.</p>
+        ) : (
+          <div className="mt-5 grid gap-2">
+            {mine.map((job) => (
+              <JobCard key={job.id} job={job} from="find-wo" />
+            ))}
+          </div>
+        )}
+      </>
+    );
   }
 
   if (tab) {
@@ -118,7 +152,7 @@ export function DeskHome({ tab, order }: { tab: HomeTab | null; order: string | 
           eyebrow={shopName || "Service Desk"}
           title={label}
           onBack={() => {
-            void navigate({ to: "/", search: { tab: null, order: null } });
+            void navigate({ to: "/", search: homeSearch });
           }}
           trailing={<SettingsButton />}
         />
@@ -127,7 +161,7 @@ export function DeskHome({ tab, order }: { tab: HomeTab | null; order: string | 
             {tab === "financials" || tab === "decisions" ? "Only an administrator can see that." : "Only an administrator or a dispatcher can see that."}
           </p>
         ) : null}
-        {open && canOpen(tab, role) ? <Panel tab={tab} order={order} /> : null}
+        {open && canOpen(tab, role) ? <Panel tab={tab} order={order} list={list} /> : null}
       </>
     );
   }
@@ -136,15 +170,16 @@ export function DeskHome({ tab, order }: { tab: HomeTab | null; order: string | 
     <>
       <ShopHeader title={shopName || "Service Desk"} trailing={<SettingsButton />}>
         <div className="mt-4 grid grid-cols-2 gap-2">
-          <div className="rounded-lg bg-white/10 px-3 py-2">
-            <p className="text-2xl font-medium">{fresh}</p>
+          <button type="button" className="rounded-lg bg-white/10 px-3 py-2 text-left" onClick={() => openCounts("new")}>
+            <p className="text-2xl font-medium">{counts.fresh}</p>
             <p className="text-xs text-accent-fg/80">New work orders</p>
-          </div>
-          <div className="rounded-lg bg-white/10 px-3 py-2">
-            <p className="text-2xl font-medium">{waiting}</p>
+          </button>
+          <button type="button" className="rounded-lg bg-white/10 px-3 py-2 text-left" onClick={() => openCounts("pending")}>
+            <p className="text-2xl font-medium">{counts.waiting}</p>
             <p className="text-xs text-accent-fg/80">Pending</p>
-          </div>
+          </button>
         </div>
+        <p className="mt-2 text-xs text-accent-fg/80">{editor ? "All work orders" : "Linked to you"}</p>
         <div className="mt-4">
           <UserButton onDark />
         </div>

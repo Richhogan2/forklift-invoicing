@@ -15,7 +15,7 @@ function Login() {
     return (
       <Screen>
         <ShopHeader title="Sign in" eyebrow="Service Desk" />
-        <Link to="/" search={{ tab: "create-wo", order: null }} className="mt-6 text-sm font-medium text-ink underline">
+        <Link to="/" search={{ tab: "create-wo", order: null, list: null }} className="mt-6 text-sm font-medium text-ink underline">
           Back to the demo
         </Link>
       </Screen>
@@ -37,7 +37,7 @@ function Login() {
       {!isPending && user ? (
         <div className="mt-6 grid gap-4">
           <UserButton />
-          <Link to="/" search={{ tab: "create-wo", order: null }} className="text-sm font-medium text-ink underline">
+          <Link to="/" search={{ tab: "create-wo", order: null, list: null }} className="text-sm font-medium text-ink underline">
             Back to work orders
           </Link>
         </div>

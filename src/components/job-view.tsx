@@ -40,7 +40,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
   const [signError, setSignError] = useState("");
   const back = HOME_TABS.find((tab) => tab.id === from)?.label ?? "Home";
   const goHome = from === "create-wo";
-  const backTo = { tab: goHome ? null : from, order: null };
+  const backTo = { tab: goHome ? null : from, order: null, list: null };
 
   useEffect(() => {
     setEditing(false);
@@ -86,7 +86,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
     setSignError("");
     const saved = await completeJob(current.id, signature, signerName);
     if (!saved) setSignError("Could not save the signature.");
-    else void navigate({ to: "/", search: { tab: null, order: null } });
+    else void navigate({ to: "/", search: { tab: null, order: null, list: null } });
   }
 
   return (
@@ -116,6 +116,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
       <article className={`print-sheet min-w-0 rounded-xl border p-4 ${needsPrice && !customerView ? "needs-price border-[#c4a15a] bg-check" : "border-line bg-surface"}`}>
         <p className="font-mono text-xs font-medium text-muted">{invoiceLabel(job.number, job.creatorInitials)}</p>
         <h1 className="mt-1 text-2xl font-medium tracking-tight text-ink">{shop || "Service invoice"}</h1>
+        {job.assignedName ? <p className="mt-1 text-sm text-muted">Linked to {job.assignedName}</p> : null}
         {settings.shopPhone.trim() || settings.shopEmail.trim() ? (
           <p className="text-sm text-muted">{[settings.shopPhone.trim(), settings.shopEmail.trim()].filter(Boolean).join(" · ")}</p>
         ) : null}
@@ -545,7 +546,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
           onClick={() => {
             if (!window.confirm("Delete this work order?")) return;
             deleteJob(job.id);
-            void navigate({ to: "/", search: { tab: from, order: null } });
+            void navigate({ to: "/", search: { tab: from, order: null, list: null } });
           }}
         >
           Delete work order

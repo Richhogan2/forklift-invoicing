@@ -59,6 +59,8 @@ function truck(make: string, model: string, serial: string, company: string): Jo
     qbSentAt: null,
     qbSentHash: null,
     paidAt: null,
+    assignedUserId: "",
+    assignedName: "",
   };
 }
 

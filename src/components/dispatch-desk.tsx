@@ -39,6 +39,8 @@ export function DispatchDesk() {
   const [description, setDescription] = useState("");
   const [status, setStatus] = useState<"new" | "pending">("new");
   const [orderType, setOrderType] = useState<OrderType>("repair");
+  const [assignedUserId, setAssignedUserId] = useState("");
+  const members = useShop((state) => state.members);
   const [customerMode, setCustomerMode] = useState<"new" | "existing">("existing");
   const [showCustomer, setShowCustomer] = useState(false);
   const [linkedTrucks, setLinkedTrucks] = useState<TruckPick[]>([]);
@@ -79,6 +81,7 @@ export function DispatchDesk() {
         status,
         orderType,
         pmPlan: null,
+        assignedUserId,
       });
       setErrors({});
       await navigate({ to: "/jobs/$jobId", params: { jobId: job.id }, search: { from: "create-wo" } });
@@ -170,6 +173,23 @@ export function DispatchDesk() {
               ))}
             </div>
           </fieldset>
+          {members.length > 0 ? (
+            <Field label="Link to">
+              <select
+                value={assignedUserId}
+                onChange={(event) => setAssignedUserId(event.target.value)}
+                className="min-h-11 w-full rounded-sm border border-line bg-surface px-3 text-base text-ink"
+              >
+                <option value="">Choose a person</option>
+                {members.map((member) => (
+                  <option key={member.userId} value={member.userId}>
+                    {member.name || member.shortCode}
+                    {member.shortCode ? ` · ${member.shortCode}` : ""}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : null}
           <CustomerSource mode={customerMode} onMode={chooseCustomerMode} onSelect={applyCustomer} />
           {showCustomer ? (
             <>

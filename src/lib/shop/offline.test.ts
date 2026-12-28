@@ -43,6 +43,8 @@ function job(patch: Partial<Job> = {}): Job {
     qbSentHash: null,
     paidAt: null,
     ...patch,
+    assignedUserId: patch.assignedUserId ?? "",
+    assignedName: patch.assignedName ?? "",
   };
 }
 

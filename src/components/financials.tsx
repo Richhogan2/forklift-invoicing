@@ -235,7 +235,7 @@ export function Financials() {
                         type="button"
                         className="block w-full rounded-xl border border-[#c4a15a] bg-check px-3 py-3 text-left text-sm font-medium text-ink"
                         onClick={() => {
-                          void navigate({ to: "/", search: { tab: "find-parts", order: bill.id } });
+                          void navigate({ to: "/", search: { tab: "find-parts", order: bill.id, list: null } });
                         }}
                       >
                         {bill.title} · {bill.who}

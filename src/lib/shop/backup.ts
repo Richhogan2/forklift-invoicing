@@ -210,6 +210,8 @@ export function parseBackup(value: unknown): ShopBackup {
       qbSentAt: when(row.qbSentAt),
       qbSentHash: str(row.qbSentHash, 32) || null,
       paidAt: when(row.paidAt),
+      assignedUserId: str(row.assignedUserId, 80),
+      assignedName: str(row.assignedName, 80),
     };
   });
 

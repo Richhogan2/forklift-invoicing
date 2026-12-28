@@ -69,6 +69,8 @@ function job(name: string, state: string, number: number): Job {
     qbSentAt: null,
     qbSentHash: null,
     paidAt: null,
+    assignedUserId: "",
+    assignedName: "",
   };
 }
 

@@ -40,6 +40,8 @@ function job(patch: Partial<Job> & Pick<Job, "id" | "orderType" | "status" | "cr
     qbSentHash: null,
     paidAt: null,
     ...patch,
+    assignedUserId: patch.assignedUserId ?? "",
+    assignedName: patch.assignedName ?? "",
   };
 }
 

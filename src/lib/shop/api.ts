@@ -174,6 +174,8 @@ async function ensureSchema(): Promise<void> {
     `;
     await sql`alter table shops add column if not exists doc_prefix text not null default ''`;
     await sql`alter table jobs add column if not exists creator_initials text not null default ''`;
+    await sql`alter table jobs add column if not exists assigned_user_id text not null default ''`;
+    await sql`alter table jobs add column if not exists assigned_name text not null default ''`;
     await sql`alter table purchase_orders add column if not exists creator_initials text not null default ''`;
     await sql`alter table jobs drop constraint if exists jobs_shop_id_number_key`;
     await sql`alter table purchase_orders drop constraint if exists purchase_orders_shop_id_number_key`;
@@ -362,7 +364,7 @@ async function loadBoard(shopId: string, userId: string): Promise<ShopBoard> {
            truck_make, truck_model, truck_serial, truck_sub_id, truck_mast, truck_engine_make,
            truck_engine_size, work_order_type, pm_plan, pm_checks, description, work_notes, status,
            created_at, started_at, completed_at, tax_percent, signature, signer_name, signed_at, qb_sent_at,
-           qb_sent_hash, paid_at, creator_initials
+           qb_sent_hash, paid_at, creator_initials, assigned_user_id, assigned_name
     from jobs where shop_id = ${shopId}
     order by created_at desc
   `;
@@ -444,11 +446,13 @@ async function loadBoard(shopId: string, userId: string): Promise<ShopBoard> {
       qbSentAt: iso(row.qb_sent_at),
       qbSentHash: row.qb_sent_hash == null ? null : String(row.qb_sent_hash),
       paidAt: iso(row.paid_at),
+      assignedUserId: String(row.assigned_user_id ?? ""),
+      assignedName: String(row.assigned_name ?? ""),
     };
   });
   const member = await membershipFor(userId);
   const role = member?.shopId === shopId ? member.role : "tech";
-  const members = role === "owner" ? await loadMembers(shopId) : [];
+  const members = role === "owner" || role === "dispatcher" ? await loadMembers(shopId) : [];
   const mine = await sql<{ short_code: string | null }>`
     select short_code from shop_members where shop_id = ${shopId} and user_id = ${userId}
   `;
@@ -551,6 +555,20 @@ async function personName(shopId: string, userId: string): Promise<string> {
     where m.shop_id = ${shopId} and m.user_id = ${userId}
   `;
   return String(rows[0]?.person ?? "Someone");
+}
+
+async function assignedPerson(shopId: string, userId: string): Promise<{ userId: string; name: string }> {
+  const id = text(userId, 80);
+  if (!id) return { userId: "", name: "" };
+  const sql = await getSql();
+  const rows = await sql<{ user_id: string; name: string | null }>`
+    select m.user_id, coalesce(nullif(u.name, ''), nullif(m.short_code, ''), '') as name
+    from shop_members m
+    left join "user" u on u.id = m.user_id
+    where m.shop_id = ${shopId} and m.user_id = ${id}
+  `;
+  if (!rows[0]) return { userId: "", name: "" };
+  return { userId: rows[0].user_id, name: text(rows[0].name, 80) };
 }
 
 async function noteNumberChange(
@@ -833,6 +851,7 @@ export const createJob = createServerFn({ method: "POST" })
       status: input?.status === "pending" ? "pending" : "new",
       orderType,
       pmPlan: null,
+      assignedUserId: text(input?.assignedUserId, 80),
       ...jobDetails({ ...input, contactPhone }, true),
     };
   })
@@ -840,6 +859,7 @@ export const createJob = createServerFn({ method: "POST" })
     const shopId = await requireShop(context.userId);
     await ensureSchema();
     const sql = await getSql();
+    const assigned = await assignedPerson(shopId, data.assignedUserId);
     const id = crypto.randomUUID();
     const rows = await sql<{ number: unknown }>`
       with bumped as (
@@ -848,13 +868,14 @@ export const createJob = createServerFn({ method: "POST" })
       insert into jobs (
         id, shop_id, number, customer_name, company, phone, email, description, status, tax_percent,
         street, state, zip, contact_phone, truck_make, truck_model, truck_serial, truck_sub_id,
-        truck_mast, truck_engine_make, truck_engine_size, work_order_type, pm_plan
+        truck_mast, truck_engine_make, truck_engine_size, work_order_type, pm_plan, assigned_user_id, assigned_name
       )
       select ${id}, ${shopId}, bumped.next_number - 1, ${data.customerName}, ${data.company}, ${data.phone},
              ${data.email}, ${data.description}, ${data.status}, s.tax_percent,
              ${data.street}, ${data.state}, ${data.zip}, ${data.contactPhone}, ${data.truckMake},
              ${data.truckModel}, ${data.truckSerial}, ${data.truckSubId}, ${data.truckMast},
-             ${data.truckEngineMake}, ${data.truckEngineSize}, ${data.orderType}, ${data.pmPlan}
+             ${data.truckEngineMake}, ${data.truckEngineSize}, ${data.orderType}, ${data.pmPlan},
+             ${assigned.userId}, ${assigned.name}
       from bumped join shops s on s.id = ${shopId}
       returning number
     `;
@@ -1480,6 +1501,7 @@ export const saveOfflineJob = createServerFn({ method: "POST" })
     const sql = await getSql();
     const initials = namePrefix(data.creatorInitials).slice(0, 4);
     if (!initials) throw new Error("That work order needs initials.");
+    const assigned = await assignedPerson(shopId, data.assignedUserId);
     const id = recordId(data.id, "Work order");
     const requested = Math.max(1, Math.round(num(data.number)));
     let number = requested;
@@ -1489,14 +1511,16 @@ export const saveOfflineJob = createServerFn({ method: "POST" })
           insert into jobs (
             id, shop_id, number, creator_initials, customer_name, company, phone, email, description, status, tax_percent,
             street, state, zip, contact_phone, truck_make, truck_model, truck_serial, truck_sub_id,
-            truck_mast, truck_engine_make, truck_engine_size, work_order_type, pm_plan, created_at
+            truck_mast, truck_engine_make, truck_engine_size, work_order_type, pm_plan, created_at,
+            assigned_user_id, assigned_name
           )
           select ${id}, ${shopId}, ${number}, ${initials}, ${text(data.customerName, 120)}, ${text(data.company, 120)},
                  ${text(data.phone, 40)}, ${text(data.email, 160)}, ${text(data.description, 2000)}, ${data.status === "pending" ? "pending" : "new"},
                  s.tax_percent, ${text(data.street, 160)}, ${text(data.state, 40)}, ${text(data.zip, 12)}, ${text(data.contactPhone, 20)},
                  ${text(data.truckMake, 80)}, ${text(data.truckModel, 80)}, ${text(data.truckSerial, 80)}, ${text(data.truckSubId, 80)},
                  ${text(data.truckMast, 80)}, ${text(data.truckEngineMake, 80)}, ${text(data.truckEngineSize, 80)},
-                 ${orderTypeOf(data.orderType)}, ${null}, ${iso(data.createdAt) ?? new Date().toISOString()}
+                 ${orderTypeOf(data.orderType)}, ${null}, ${iso(data.createdAt) ?? new Date().toISOString()},
+                 ${assigned.userId}, ${assigned.name}
           from shops s where s.id = ${shopId}
           on conflict (id) do nothing
           returning number
@@ -1709,7 +1733,8 @@ export const restoreBackup = createServerFn({ method: "POST" })
             id, shop_id, number, creator_initials, customer_name, company, phone, email, description, work_notes, status,
             created_at, started_at, completed_at, tax_percent, signature, signer_name, signed_at, qb_sent_at,
             qb_sent_hash, paid_at, street, state, zip, contact_phone, truck_make, truck_model, truck_serial, truck_sub_id,
-            truck_mast, truck_engine_make, truck_engine_size, work_order_type, pm_plan, pm_checks
+            truck_mast, truck_engine_make, truck_engine_size, work_order_type, pm_plan, pm_checks,
+            assigned_user_id, assigned_name
           ) values (
             ${job.id}, ${shopId}, ${job.number}, ${namePrefix(job.creatorInitials).slice(0, 4)}, ${text(job.customerName, 120)}, ${text(job.company, 120)},
             ${text(job.phone, 40)}, ${text(job.email, 160)}, ${text(job.description, 2000)}, ${text(job.workNotes, 4000)},
@@ -1717,7 +1742,8 @@ export const restoreBackup = createServerFn({ method: "POST" })
             ${job.signature}, ${text(job.signerName, 120)}, ${job.signedAt}, ${job.qbSentAt}, ${job.qbSentHash}, ${job.paidAt}, ${text(job.street, 160)}, ${text(job.state, 40)},
             ${text(job.zip, 12)}, ${text(job.contactPhone, 20)}, ${text(job.truckMake, 80)}, ${text(job.truckModel, 80)},
             ${text(job.truckSerial, 80)}, ${text(job.truckSubId, 80)}, ${text(job.truckMast, 80)},
-            ${text(job.truckEngineMake, 80)}, ${text(job.truckEngineSize, 80)}, ${orderTypeOf(job.orderType)}, ${job.orderType === "pm" ? pmPlanOf(job.pmPlan) : null}, ${JSON.stringify(pmChecksOf(job.pmChecks))}
+            ${text(job.truckEngineMake, 80)}, ${text(job.truckEngineSize, 80)}, ${orderTypeOf(job.orderType)}, ${job.orderType === "pm" ? pmPlanOf(job.pmPlan) : null}, ${JSON.stringify(pmChecksOf(job.pmChecks))},
+            ${text(job.assignedUserId, 80)}, ${text(job.assignedName, 80)}
           )
         `;
         for (let index = 0; index < job.labor.length; index += 1) {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { JobCard } from "@/components/ui";
 import { dayKey, dayLabel } from "@/lib/shop/money";
 import { useShop } from "@/lib/shop/store";
@@ -16,11 +16,15 @@ function compareCreated(a: Job, b: Job, dir: SortDir) {
   return dir === "oldest" ? delta : -delta;
 }
 
-export function TechDesk() {
+export function TechDesk({ initialFilter = "all" }: { initialFilter?: Filter }) {
   const jobs = useShop((state) => state.jobs);
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>(initialFilter);
   const [arrange, setArrange] = useState<Arrange>("date");
   const [dir, setDir] = useState<SortDir>("newest");
+
+  useEffect(() => {
+    setFilter(initialFilter);
+  }, [initialFilter]);
 
   const visible = useMemo(() => {
     const list = jobs.filter((job) => (filter === "all" ? true : job.status === filter));

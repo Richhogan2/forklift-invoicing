@@ -747,6 +747,8 @@ export const useShop = create<ShopState>((set, get) => ({
         qbSentAt: null,
         qbSentHash: null,
         paidAt: null,
+        assignedUserId: state.members.find((member) => member.userId === input.assignedUserId)?.userId ?? "",
+        assignedName: state.members.find((member) => member.userId === input.assignedUserId)?.name ?? "",
       };
       const companyName = input.company.trim();
       const companies = companyName && !state.companies.some((item) => item.name.toLowerCase() === companyName.toLowerCase())
@@ -823,6 +825,8 @@ export const useShop = create<ShopState>((set, get) => ({
       qbSentAt: null,
       qbSentHash: null,
       paidAt: null,
+      assignedUserId: state.members.find((member) => member.userId === input.assignedUserId)?.userId ?? "",
+      assignedName: state.members.find((member) => member.userId === input.assignedUserId)?.name ?? "",
     };
     set({ jobs: [job, ...state.jobs], offline: true, error: null });
     await queueOp({ id: crypto.randomUUID(), kind: "job-create", jobId: job.id, job });

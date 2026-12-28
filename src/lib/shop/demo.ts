@@ -14,7 +14,7 @@ import type {
 
 const FLAG = "service-desk-demo";
 const DATA = "service-desk-demo-data";
-const DEMO_VERSION = 2;
+const DEMO_VERSION = 3;
 
 export type DemoBoard = {
   settings: ShopSettings;
@@ -138,6 +138,8 @@ export function demoSeed(): DemoBoard {
       qbSentAt: null,
       qbSentHash: null,
       paidAt: null,
+      assignedUserId: index % 2 === 0 ? "demo" : "",
+      assignedName: index % 2 === 0 ? "Demo" : "",
     };
   });
 

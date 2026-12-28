@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import * as Popover from "@radix-ui/react-popover";
 import { Settings } from "lucide-react";
 import { signOut } from "@/lib/auth/client";
 import { Button, Field, NumberField, TextInput } from "@/components/ui";
@@ -233,15 +234,38 @@ export function SettingsButton() {
                 reader.readAsText(file);
               }}
             />
-            <Button variant="secondary" className="mt-2 w-full" onClick={() => fileRef.current?.click()}>
-              Choose backup file
-            </Button>
+            <div className="mt-2 flex items-center gap-2">
+              <Button variant="secondary" className="min-w-0 flex-1" onClick={() => fileRef.current?.click()}>
+                Choose backup file
+              </Button>
+              <Popover.Root>
+                <Popover.Trigger asChild>
+                  <button type="button" className="shrink-0 text-xs text-muted underline">
+                    About restore
+                  </button>
+                </Popover.Trigger>
+                <Popover.Portal>
+                  <Popover.Content
+                    side="top"
+                    align="end"
+                    className="z-[60] w-72 rounded-xl border border-line bg-surface p-3 text-sm text-ink"
+                  >
+                    <p>Restore replaces this shop with the file.</p>
+                    <p className="mt-2">
+                      Work orders, companies, purchase orders, parts orders, prices, update history, and open decisions that are not in the file are deleted. That includes anything added after the backup was downloaded.
+                    </p>
+                    <p className="mt-2">Logins and passwords stay.</p>
+                    <Popover.Arrow className="fill-surface" />
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover.Root>
+            </div>
             {backupFile ? (
               <div className="mt-3 grid gap-2">
                 <p className="text-sm text-ink">
-                  This replaces this shop with {backupFile.jobs.length} work orders, {backupFile.purchaseOrders.length}{" "}
-                  purchase orders, {backupFile.companies.length} companies, and {backupFile.partsOrders.length} parts orders.
-                  Update history and open decisions are replaced too. Logins on this shop stay as they are.
+                  This deletes the work currently in this shop and replaces it with {backupFile.jobs.length} work orders,{" "}
+                  {backupFile.purchaseOrders.length} purchase orders, {backupFile.companies.length} companies, and{" "}
+                  {backupFile.partsOrders.length} parts orders. Anything added after that backup was downloaded is deleted. Logins stay.
                 </p>
                 <Button
                   className="w-full"

@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { claimFirstOwner, createCredentialUser, setCredentialPassword } from "@/lib/auth/shop-login.server";
 import { getSql, withTransaction } from "@/lib/db";
-import { parseBackup, type ShopBackup } from "@/lib/shop/backup";
+import { buildBackup, parseBackup, type BackupDecision, type ShopBackup } from "@/lib/shop/backup";
 import { parseRole, removeAccessError, roleChangeError } from "@/lib/shop/access";
 import { canAttachLine, unchangedWriteConflict, type WriteResult } from "@/lib/shop/line-guard";
 import { duplicateOrderNumber, insertPartsOrder } from "@/lib/shop/parts-order-write";
@@ -1610,6 +1610,76 @@ export const savePurchaseOrder = createServerFn({ method: "POST" })
     await writeDocLog(shopId, context.userId, "po", data.id, "Updated");
   });
 
+async function backupHistory(shopId: string): Promise<{ po: Map<string, DocLog[]>; parts: Map<string, DocLog[]> }> {
+  const sql = await getSql();
+  const rows = await sql<Record<string, unknown>>`
+    select id, doc_kind, doc_id, person, initials, action, created_at
+    from doc_log
+    where shop_id = ${shopId}
+    order by created_at asc
+  `;
+  if (rows.length > 20000) throw new Error("This shop has more history than one backup can hold.");
+  const po = new Map<string, DocLog[]>();
+  const parts = new Map<string, DocLog[]>();
+  for (const row of rows) {
+    const bucket = row.doc_kind === "po" ? po : parts;
+    const docId = String(row.doc_id ?? "");
+    const list = bucket.get(docId) ?? [];
+    list.push({
+      id: String(row.id),
+      person: text(row.person, 80),
+      initials: lineCode(String(row.initials ?? "")),
+      action: row.action === "Created" ? "Created" : "Updated",
+      at: iso(row.created_at) ?? new Date().toISOString(),
+    });
+    bucket.set(docId, list);
+  }
+  return { po, parts };
+}
+
+async function backupDecisions(shopId: string): Promise<BackupDecision[]> {
+  const sql = await getSql();
+  const rows = await sql<Record<string, unknown>>`
+    select id, user_id, person, doc_kind, doc_id, doc_label, place, summary, phone_text, shop_text,
+           allow_phone, status, op_id, payload, created_at
+    from shop_decisions
+    where shop_id = ${shopId}
+    order by created_at asc
+  `;
+  if (rows.length > 5000) throw new Error("This shop has more decisions than one backup can hold.");
+  return rows.map((row) => ({
+    ...decisionOf(row),
+    payload: text(row.payload, 12_000),
+    createdAt: iso(row.created_at) ?? new Date().toISOString(),
+  }));
+}
+
+export const readBackup = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<ShopBackup> => {
+    const shopId = await requireOwner(context.userId);
+    const board = await loadBoard(shopId, context.userId);
+    if (!board.shop) throw new Error("Name the shop before downloading a backup.");
+    const history = await backupHistory(shopId);
+    return buildBackup(
+      {
+        shopName: board.shop.shopName,
+        shopPhone: board.shop.shopPhone,
+        shopEmail: board.shop.shopEmail,
+        laborRate: board.shop.laborRate,
+        taxPercent: board.shop.taxPercent,
+        nextNumber: board.shop.nextNumber,
+        nextPo: board.shop.nextPo,
+        docPrefix: board.shop.docPrefix,
+      },
+      board.jobs,
+      board.purchaseOrders.map((order) => ({ ...order, log: history.po.get(order.id) ?? [] })),
+      board.companies,
+      board.partsOrders.map((order) => ({ ...order, log: history.parts.get(order.id) ?? [] })),
+      await backupDecisions(shopId),
+    );
+  });
+
 export const restoreBackup = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: ShopBackup) => parseBackup(input))
@@ -1622,6 +1692,7 @@ export const restoreBackup = createServerFn({ method: "POST" })
       await sql`delete from companies where shop_id = ${shopId}`;
       await sql`delete from parts_orders where shop_id = ${shopId}`;
       await sql`delete from doc_log where shop_id = ${shopId}`;
+      await sql`delete from shop_decisions where shop_id = ${shopId}`;
       await sql`
         update shops set name = ${text(data.shop.shopName, 80)}, phone = ${text(data.shop.shopPhone, 20)},
           email = ${text(data.shop.shopEmail, 160)}, labor_rate = ${clampNumber(data.shop.laborRate, MAX_RATE) || 135},
@@ -1710,6 +1781,35 @@ export const restoreBackup = createServerFn({ method: "POST" })
             values (${line.id}, ${order.id}, ${index}, ${text(line.partNumber, 80)}, ${text(line.description, 200)}, ${clampNumber(line.qty, MAX_QTY) || 1}, ${clampNumber(line.price, MAX_MONEY)}, ${clampNumber(line.cost, MAX_MONEY)}, ${clampNumber(line.markup, 1000)})
           `;
         }
+      }
+      for (const order of data.purchaseOrders) {
+        for (const entry of order.log ?? []) {
+          await sql`
+            insert into doc_log (id, shop_id, doc_kind, doc_id, user_id, person, initials, action, created_at)
+            values (${entry.id}, ${shopId}, 'po', ${order.id}, '', ${text(entry.person, 80)}, ${lineCode(entry.initials)}, ${entry.action}, ${entry.at})
+          `;
+        }
+      }
+      for (const order of data.partsOrders) {
+        for (const entry of order.log ?? []) {
+          await sql`
+            insert into doc_log (id, shop_id, doc_kind, doc_id, user_id, person, initials, action, created_at)
+            values (${entry.id}, ${shopId}, 'parts', ${order.id}, '', ${text(entry.person, 80)}, ${lineCode(entry.initials)}, ${entry.action}, ${entry.at})
+          `;
+        }
+      }
+      for (const decision of data.decisions) {
+        await sql`
+          insert into shop_decisions (
+            id, shop_id, user_id, person, doc_kind, doc_id, doc_label, place, summary,
+            phone_text, shop_text, op_id, payload, allow_phone, status, created_at
+          ) values (
+            ${decision.id}, ${shopId}, ${text(decision.userId, 80) || "restored"}, ${text(decision.person, 80)},
+            ${decision.docKind}, ${text(decision.docId, 80)}, ${text(decision.docLabel, 80)}, ${text(decision.place, 80)},
+            ${text(decision.summary, 300)}, ${text(decision.phoneText, 300)}, ${text(decision.shopText, 300)},
+            ${text(decision.opId, 80)}, ${text(decision.payload, 12_000)}, ${decision.allowPhone}, ${decision.status}, ${decision.createdAt}
+          )
+        `;
       }
     });
     return loadBoard(shopId, context.userId);

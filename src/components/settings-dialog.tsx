@@ -4,7 +4,7 @@ import { Settings } from "lucide-react";
 import { signOut } from "@/lib/auth/client";
 import { Button, Field, NumberField, TextInput } from "@/components/ui";
 import { roleLabel } from "@/lib/shop/access";
-import { buildBackup, parseBackup, type ShopBackup } from "@/lib/shop/backup";
+import { parseBackup, type ShopBackup } from "@/lib/shop/backup";
 import { downloadText } from "@/lib/shop/export";
 import type { ShopMember, ShopRole } from "@/lib/shop/api";
 import { useShop } from "@/lib/shop/store";
@@ -187,8 +187,8 @@ export function SettingsButton() {
           <div className="mt-5 border-t border-line pt-4">
             <h2 className="text-sm font-medium text-ink">Backup</h2>
             <p className="mt-1 text-sm text-muted">
-              Download every work order, purchase order, and shop setting. If you rebuild the app, restore
-              this file into the new shop. Logins are not in the file.
+              Downloads the whole shop except logins. If the administrator password is lost, make a new database,
+              create the shop, then restore this file. It replaces the work, companies, prices, history, and open decisions.
             </p>
             <Button
               variant="secondary"
@@ -197,12 +197,14 @@ export function SettingsButton() {
                 void (async () => {
                   setBackupError("");
                   setBackupNote("");
-                  await useShop.getState().refresh(true);
-                  const state = useShop.getState();
-                  const backup = buildBackup(state.settings, state.jobs, state.purchaseOrders, state.companies, state.partsOrders);
-                  const day = backup.exportedAt.slice(0, 10);
-                  downloadText(`bay-desk-backup-${day}.json`, JSON.stringify(backup, null, 2), "application/json");
-                  setBackupNote("Backup downloaded. Save that file somewhere you can find it.");
+                  try {
+                    const backup = await useShop.getState().readBackup();
+                    const day = backup.exportedAt.slice(0, 10);
+                    downloadText(`bay-desk-backup-${day}.json`, JSON.stringify(backup, null, 2), "application/json");
+                    setBackupNote("Backup downloaded. Save that file somewhere you can find it.");
+                  } catch (err) {
+                    setBackupError(err instanceof Error ? err.message : "Could not download the backup.");
+                  }
                 })();
               }}
             >
@@ -238,7 +240,8 @@ export function SettingsButton() {
               <div className="mt-3 grid gap-2">
                 <p className="text-sm text-ink">
                   This replaces this shop with {backupFile.jobs.length} work orders, {backupFile.purchaseOrders.length}{" "}
-                  purchase orders, {backupFile.companies.length} companies, and {backupFile.partsOrders.length} parts orders. Shop name, labor rate, and tax are updated. Logins stay as they are.
+                  purchase orders, {backupFile.companies.length} companies, and {backupFile.partsOrders.length} parts orders.
+                  Update history and open decisions are replaced too. Logins on this shop stay as they are.
                 </p>
                 <Button
                   className="w-full"

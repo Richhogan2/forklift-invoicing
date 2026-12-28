@@ -13,6 +13,7 @@ import {
   deleteJob as deleteJobFn,
   getBoard,
   joinShop as joinShopFn,
+  readBackup as readBackupFn,
   markQuickBooksSent as markQuickBooksSentFn,
   removeLabor as removeLaborFn,
   removeMember as removeMemberFn,
@@ -58,7 +59,7 @@ import type {
   PurchaseOrder,
   ShopSettings,
 } from "@/lib/shop/types";
-import type { ShopBackup } from "@/lib/shop/backup";
+import { buildBackup, type BackupDecision, type ShopBackup } from "@/lib/shop/backup";
 import { personInitials, lineCode, setActivePrefix } from "@/lib/shop/prefix";
 import { addOp, readCache, readConflicts, readQueue, takeLocalNumber, writeCache, writeConflicts, writeQueue } from "@/lib/shop/offline-db";
 import { unpricedPartCount } from "@/lib/shop/books";
@@ -138,6 +139,7 @@ type ShopState = {
   createPurchaseOrder: (input: NewPoInput) => Promise<PurchaseOrder>;
   savePurchaseOrder: (po: PurchaseOrder) => Promise<void>;
   restoreBackup: (backup: ShopBackup) => Promise<void>;
+  readBackup: () => Promise<ShopBackup>;
   resetInvite: () => Promise<void>;
   removeMember: (userId: string) => Promise<void>;
   setMemberRole: (userId: string, role: ShopRole) => Promise<void>;
@@ -1362,6 +1364,20 @@ export const useShop = create<ShopState>((set, get) => ({
     if (!needOnline()) return;
     const board = await restoreBackupFn({ data: backup });
     set(applyBoard(board));
+  },
+
+  readBackup: async () => {
+    if (isDemo()) {
+      const state = get();
+      const decisions: BackupDecision[] = state.decisions.map((decision) => ({
+        ...decision,
+        payload: "",
+        createdAt: new Date().toISOString(),
+      }));
+      return buildBackup(state.settings, state.jobs, state.purchaseOrders, state.companies, state.partsOrders, decisions);
+    }
+    if (!needOnline()) throw new Error("A full backup needs a connection.");
+    return readBackupFn();
   },
 
   resetInvite: async () => {

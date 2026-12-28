@@ -11,10 +11,17 @@ import {
   type PartLine,
   type PartsOrder,
   type PartsOrderLine,
+  type DocLog,
   type PoStatus,
   type PurchaseOrder,
+  type ShopDecision,
   type ShopSettings,
 } from "@/lib/shop/types";
+
+export type BackupDecision = ShopDecision & {
+  payload: string;
+  createdAt: string;
+};
 
 export type ShopBackup = {
   format: "bay-desk-backup";
@@ -25,6 +32,7 @@ export type ShopBackup = {
   purchaseOrders: PurchaseOrder[];
   companies: Company[];
   partsOrders: PartsOrder[];
+  decisions: BackupDecision[];
 };
 
 const MAX_JOBS = 5000;
@@ -32,6 +40,8 @@ const MAX_POS = 5000;
 const MAX_COMPANIES = 5000;
 const MAX_PARTS = 5000;
 const MAX_LINES = 200;
+const MAX_LOGS = 5000;
+const MAX_DECISIONS = 5000;
 
 function record(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label} is missing.`);
@@ -102,6 +112,21 @@ function partLine(value: unknown): PartLine {
   };
 }
 
+function docLogs(value: unknown): DocLog[] {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.length > MAX_LOGS) throw new Error("An update history in that file cannot be read.");
+  return value.map((item) => {
+    const row = record(item, "Update");
+    return {
+      id: id(row.id, "Update"),
+      person: str(row.person, 80),
+      initials: code(row.initials),
+      action: row.action === "Created" ? "Created" : "Updated",
+      at: when(row.at) ?? new Date().toISOString(),
+    };
+  });
+}
+
 function signature(value: unknown): string | null {
   if (value == null || value === "") return null;
   const next = String(value);
@@ -115,6 +140,7 @@ export function buildBackup(
   purchaseOrders: PurchaseOrder[],
   companies: Company[],
   partsOrders: PartsOrder[],
+  decisions: BackupDecision[] = [],
 ): ShopBackup {
   return {
     format: "bay-desk-backup",
@@ -125,6 +151,7 @@ export function buildBackup(
     purchaseOrders,
     companies,
     partsOrders,
+    decisions,
   };
 }
 
@@ -215,6 +242,7 @@ export function parseBackup(value: unknown): ShopBackup {
       status: poStatus(row.status),
       jobId: jobId && jobIds.has(jobId) ? jobId : null,
       createdAt: when(row.createdAt) ?? new Date().toISOString(),
+      log: docLogs(row.log),
     };
   });
   const poIds = new Set<string>();
@@ -226,10 +254,18 @@ export function parseBackup(value: unknown): ShopBackup {
     }
     poIds.add(po.id);
     poNumbers.add(key);
+    const logIds = new Set<string>();
+    for (const entry of po.log ?? []) {
+      if (logIds.has(entry.id)) throw new Error("That backup has two updates with the same id.");
+      logIds.add(entry.id);
+    }
   }
 
   const highestJob = jobs.reduce((max, job) => Math.max(max, job.number), 1000);
   const highestPo = purchaseOrders.reduce((max, po) => Math.max(max, po.number), 1049);
+  const companies = companyRecords(body.companies);
+  const partsOrders = partsOrderRecords(body.partsOrders);
+  takenUpdateIds(purchaseOrders, partsOrders);
   return {
     format: "bay-desk-backup",
     version: 1,
@@ -246,9 +282,18 @@ export function parseBackup(value: unknown): ShopBackup {
     },
     jobs,
     purchaseOrders,
-    companies: companyRecords(body.companies),
-    partsOrders: partsOrderRecords(body.partsOrders),
+    companies,
+    partsOrders,
+    decisions: decisionRecords(body.decisions),
   };
+}
+
+function takenUpdateIds(purchaseOrders: PurchaseOrder[], partsOrders: PartsOrder[]): void {
+  const ids = new Set<string>();
+  for (const entry of [...purchaseOrders.flatMap((order) => order.log ?? []), ...partsOrders.flatMap((order) => order.log ?? [])]) {
+    if (ids.has(entry.id)) throw new Error("That backup has two updates with the same id.");
+    ids.add(entry.id);
+  }
 }
 
 function companyRecords(value: unknown): Company[] {
@@ -320,6 +365,7 @@ function partsOrderRecords(value: unknown): PartsOrder[] {
       qbSentAt: when(row.qbSentAt),
       qbSentHash: str(row.qbSentHash, 32) || null,
       paidAt: when(row.paidAt),
+      log: docLogs(row.log),
     };
   });
   const ids = new Set<string>();
@@ -330,8 +376,48 @@ function partsOrderRecords(value: unknown): PartsOrder[] {
     }
     ids.add(order.id);
     numbers.add(order.number);
+    const logIds = new Set<string>();
+    for (const entry of order.log ?? []) {
+      if (logIds.has(entry.id)) throw new Error("That backup has two updates with the same id.");
+      logIds.add(entry.id);
+    }
   }
   return orders;
+}
+
+function decisionRecords(value: unknown): BackupDecision[] {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.length > MAX_DECISIONS) throw new Error("Decisions in that file cannot be read.");
+  const decisions: BackupDecision[] = value.map((item) => {
+    const row = record(item, "Decision");
+    const status = row.status === "phone" || row.status === "shop" || row.status === "done" ? row.status : "open";
+    return {
+      id: id(row.id, "Decision"),
+      userId: str(row.userId, 80),
+      person: str(row.person, 80),
+      docKind: row.docKind === "po" ? "po" : "job",
+      docId: str(row.docId, 80),
+      docLabel: str(row.docLabel, 80),
+      place: str(row.place, 80),
+      summary: str(row.summary, 300),
+      phoneText: str(row.phoneText, 300),
+      shopText: str(row.shopText, 300),
+      status,
+      allowPhone: row.allowPhone === true,
+      opId: str(row.opId, 80),
+      payload: str(row.payload, 12_000),
+      createdAt: when(row.createdAt) ?? new Date().toISOString(),
+    };
+  });
+  const ids = new Set<string>();
+  const ops = new Set<string>();
+  for (const decision of decisions) {
+    if (ids.has(decision.id)) throw new Error("That backup has two decisions with the same id.");
+    ids.add(decision.id);
+    if (decision.opId && ops.has(decision.opId)) throw new Error("That backup has two decisions for the same change.");
+    if (decision.opId) ops.add(decision.opId);
+  }
+  return decisions;
 }
 
 function partsLines(row: Record<string, unknown>): PartsOrderLine[] {

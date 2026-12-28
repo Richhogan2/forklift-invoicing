@@ -190,7 +190,10 @@ async function ensureSchema(): Promise<void> {
     `;
     await sql`alter table shop_members add column if not exists short_code text not null default ''`;
     await sql`alter table labor_lines add column if not exists added_by text not null default ''`;
+    await sql`alter table labor_lines add column if not exists added_at timestamptz`;
     await sql`alter table part_lines add column if not exists added_by text not null default ''`;
+    await sql`alter table jobs add column if not exists linked_by text not null default ''`;
+    await sql`alter table parts_orders add column if not exists creator_initials text not null default ''`;
     await sql`
       create table if not exists shop_decisions (
         id text primary key,
@@ -364,12 +367,12 @@ async function loadBoard(shopId: string, userId: string): Promise<ShopBoard> {
            truck_make, truck_model, truck_serial, truck_sub_id, truck_mast, truck_engine_make,
            truck_engine_size, work_order_type, pm_plan, pm_checks, description, work_notes, status,
            created_at, started_at, completed_at, tax_percent, signature, signer_name, signed_at, qb_sent_at,
-           qb_sent_hash, paid_at, creator_initials, assigned_user_id, assigned_name
+           qb_sent_hash, paid_at, creator_initials, assigned_user_id, assigned_name, linked_by
     from jobs where shop_id = ${shopId}
     order by created_at desc
   `;
   const laborRows = await sql<Record<string, unknown>>`
-    select l.id, l.job_id, l.description, l.hours, l.rate, l.added_by
+    select l.id, l.job_id, l.description, l.hours, l.rate, l.added_by, l.added_at
     from labor_lines l
     join jobs j on j.id = l.job_id
     where j.shop_id = ${shopId}
@@ -391,6 +394,7 @@ async function loadBoard(shopId: string, userId: string): Promise<ShopBoard> {
       hours: num(row.hours),
       rate: num(row.rate),
       addedBy: lineCode(String(row.added_by ?? "")),
+      addedAt: iso(row.added_at) ?? undefined,
     });
     labor.set(String(row.job_id), list);
   }
@@ -448,6 +452,7 @@ async function loadBoard(shopId: string, userId: string): Promise<ShopBoard> {
       paidAt: iso(row.paid_at),
       assignedUserId: String(row.assigned_user_id ?? ""),
       assignedName: String(row.assigned_name ?? ""),
+      linkedBy: String(row.linked_by ?? ""),
     };
   });
   const member = await membershipFor(userId);
@@ -644,7 +649,7 @@ async function loadPartsOrders(shopId: string): Promise<PartsOrder[]> {
     select id, number, company_name, phone, email, street, state, zip, contact_name, contact_phone,
            truck_make, truck_model, truck_serial, truck_sub_id, truck_mast, truck_engine_make, truck_engine_size,
            part_description, part_number, part_price, payment_type, payment_detail, order_status, created_at,
-           qb_sent_at, qb_sent_hash, paid_at
+           qb_sent_at, qb_sent_hash, paid_at, creator_initials
     from parts_orders where shop_id = ${shopId} order by created_at desc
   `;
   const lines = await sql<Record<string, unknown>>`
@@ -704,6 +709,7 @@ async function loadPartsOrders(shopId: string): Promise<PartsOrder[]> {
     qbSentAt: iso(row.qb_sent_at),
     qbSentHash: row.qb_sent_hash == null ? null : String(row.qb_sent_hash),
     paidAt: iso(row.paid_at),
+    creatorInitials: String(row.creator_initials ?? "").toUpperCase(),
     log: logs.get(String(row.id)) ?? [],
   }));
 }
@@ -941,12 +947,13 @@ export const createPartsOrder = createServerFn({ method: "POST" })
   .handler(async ({ context, data }): Promise<PartsOrder> => {
     const shopId = await requireShop(context.userId);
     await ensureSchema();
+    const code = await actorCode(shopId, context.userId);
     const id = crypto.randomUUID();
     const box: { row?: { number: number; createdAt: unknown } } = {};
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         await withTransaction(async (sql) => {
-          box.row = await insertPartsOrder(sql, shopId, id, data);
+          box.row = await insertPartsOrder(sql, shopId, id, data, code);
         });
         break;
       } catch (error) {
@@ -967,7 +974,7 @@ export const createPartsOrder = createServerFn({ method: "POST" })
       contactPhone: data.contactPhone,
     });
     await writeDocLog(shopId, context.userId, "parts", id, "Created");
-    return { id, number: created.number, ...data, createdAt: iso(created.createdAt) ?? new Date().toISOString(), qbSentAt: null, qbSentHash: null, paidAt: null, log: (await logsFor(shopId, "parts")).get(id) ?? [] };
+    return { id, number: created.number, ...data, creatorInitials: code, createdAt: iso(created.createdAt) ?? new Date().toISOString(), qbSentAt: null, qbSentHash: null, paidAt: null, log: (await logsFor(shopId, "parts")).get(id) ?? [] };
   });
 
 export const savePartsOrder = createServerFn({ method: "POST" })
@@ -1142,8 +1149,8 @@ export const startJob = createServerFn({ method: "POST" })
     if (!canAttachLine(job ? { shopId: String(job.shop_id), status: String(job.status) } : null, shopId)) return;
     const code = await actorCode(shopId, context.userId);
     await sql`
-      insert into labor_lines (id, job_id, position, description, hours, rate, added_by)
-      select ${data.lineId || crypto.randomUUID()}, j.id, 0, '', 1, ${clampNumber(shops[0]?.labor_rate, MAX_RATE) || 135}, ${code}
+      insert into labor_lines (id, job_id, position, description, hours, rate, added_by, added_at)
+      select ${data.lineId || crypto.randomUUID()}, j.id, 0, '', 1, ${clampNumber(shops[0]?.labor_rate, MAX_RATE) || 135}, ${code}, now()
       from jobs j
       where j.id = ${data.id} and j.shop_id = ${shopId} and j.status <> 'completed'
       on conflict (id) do nothing
@@ -1164,8 +1171,8 @@ export const addLabor = createServerFn({ method: "POST" })
     const counts = await sql<{ n: unknown }>`select count(*)::int as n from labor_lines where job_id = ${data.jobId}`;
     const code = await actorCode(shopId, context.userId);
     const inserted = await sql<{ id: string }>`
-      insert into labor_lines (id, job_id, position, description, hours, rate, added_by)
-      select ${data.lineId || crypto.randomUUID()}, j.id, ${num(counts[0]?.n)}, '', 1, ${clampNumber(shops[0]?.labor_rate, MAX_RATE) || 135}, ${code}
+      insert into labor_lines (id, job_id, position, description, hours, rate, added_by, added_at)
+      select ${data.lineId || crypto.randomUUID()}, j.id, ${num(counts[0]?.n)}, '', 1, ${clampNumber(shops[0]?.labor_rate, MAX_RATE) || 135}, ${code}, now()
       from jobs j
       where j.id = ${data.jobId} and j.shop_id = ${shopId} and j.started_at is not null and j.status <> 'completed'
       on conflict (id) do nothing
@@ -1410,9 +1417,10 @@ export const assignJob = createServerFn({ method: "POST" })
     const shopId = await requireEditor(context.userId);
     const assigned = await assignedPerson(shopId, data.userId);
     if (!assigned.userId) throw new Error("Choose a person on this shop.");
+    const code = await actorCode(shopId, context.userId);
     const sql = await getSql();
     const updated = await sql<{ id: string }>`
-      update jobs set assigned_user_id = ${assigned.userId}, assigned_name = ${assigned.name}
+      update jobs set assigned_user_id = ${assigned.userId}, assigned_name = ${assigned.name}, linked_by = ${code}
       where id = ${data.id} and shop_id = ${shopId} and status in ('new', 'pending')
       returning id
     `;
@@ -1753,7 +1761,7 @@ export const restoreBackup = createServerFn({ method: "POST" })
             created_at, started_at, completed_at, tax_percent, signature, signer_name, signed_at, qb_sent_at,
             qb_sent_hash, paid_at, street, state, zip, contact_phone, truck_make, truck_model, truck_serial, truck_sub_id,
             truck_mast, truck_engine_make, truck_engine_size, work_order_type, pm_plan, pm_checks,
-            assigned_user_id, assigned_name
+            assigned_user_id, assigned_name, linked_by
           ) values (
             ${job.id}, ${shopId}, ${job.number}, ${namePrefix(job.creatorInitials).slice(0, 4)}, ${text(job.customerName, 120)}, ${text(job.company, 120)},
             ${text(job.phone, 40)}, ${text(job.email, 160)}, ${text(job.description, 2000)}, ${text(job.workNotes, 4000)},
@@ -1762,14 +1770,14 @@ export const restoreBackup = createServerFn({ method: "POST" })
             ${text(job.zip, 12)}, ${text(job.contactPhone, 20)}, ${text(job.truckMake, 80)}, ${text(job.truckModel, 80)},
             ${text(job.truckSerial, 80)}, ${text(job.truckSubId, 80)}, ${text(job.truckMast, 80)},
             ${text(job.truckEngineMake, 80)}, ${text(job.truckEngineSize, 80)}, ${orderTypeOf(job.orderType)}, ${job.orderType === "pm" ? pmPlanOf(job.pmPlan) : null}, ${JSON.stringify(pmChecksOf(job.pmChecks))},
-            ${text(job.assignedUserId, 80)}, ${text(job.assignedName, 80)}
+            ${text(job.assignedUserId, 80)}, ${text(job.assignedName, 80)}, ${lineCode(job.linkedBy)}
           )
         `;
         for (let index = 0; index < job.labor.length; index += 1) {
           const line = job.labor[index];
           await sql`
-            insert into labor_lines (id, job_id, position, description, hours, rate, added_by)
-            values (${line.id}, ${job.id}, ${index}, ${text(line.description, MAX_NOTE)}, ${clampNumber(line.hours, MAX_HOURS)}, ${clampNumber(line.rate, MAX_RATE)}, ${lineCode(line.addedBy)})
+            insert into labor_lines (id, job_id, position, description, hours, rate, added_by, added_at)
+            values (${line.id}, ${job.id}, ${index}, ${text(line.description, MAX_NOTE)}, ${clampNumber(line.hours, MAX_HOURS)}, ${clampNumber(line.rate, MAX_RATE)}, ${lineCode(line.addedBy)}, ${line.addedAt ?? null})
           `;
         }
         for (let index = 0; index < job.parts.length; index += 1) {
@@ -1807,7 +1815,7 @@ export const restoreBackup = createServerFn({ method: "POST" })
             id, shop_id, number, company_name, phone, email, street, state, zip, contact_name, contact_phone,
             truck_make, truck_model, truck_serial, truck_sub_id, truck_mast, truck_engine_make, truck_engine_size,
             part_description, part_number, part_price, payment_type, payment_detail, order_status, created_at,
-            qb_sent_at, qb_sent_hash, paid_at
+            qb_sent_at, qb_sent_hash, paid_at, creator_initials
           ) values (
             ${order.id}, ${shopId}, ${order.number}, ${text(order.companyName, 120)}, ${text(order.phone, 40)},
             ${text(order.email, 160)}, ${text(order.street, 160)}, ${text(order.state, 40)}, ${text(order.zip, 12)},
@@ -1816,7 +1824,7 @@ export const restoreBackup = createServerFn({ method: "POST" })
             ${text(order.truckMast, 80)}, ${text(order.truckEngineMake, 80)}, ${text(order.truckEngineSize, 80)},
             ${text(first.description, 200)}, ${text(first.partNumber, 80)}, ${clampNumber(first.price, MAX_MONEY)},
             ${paymentTypeOf(order.paymentType)}, ${paymentDetailOf(order.paymentDetail)}, ${partsStatusOf(order.status)},
-            ${order.createdAt}, ${order.qbSentAt}, ${order.qbSentHash}, ${order.paidAt}
+            ${order.createdAt}, ${order.qbSentAt}, ${order.qbSentHash}, ${order.paidAt}, ${lineCode(order.creatorInitials)}
           )
         `;
         for (let index = 0; index < order.lines.length; index += 1) {

@@ -5,6 +5,7 @@ import {
   ChartColumn,
   ClipboardList,
   ClipboardPlus,
+  Clock,
   FilePlus2,
   FileSearch,
   Map,
@@ -24,6 +25,7 @@ import { CreatePo } from "@/components/create-po";
 import { Decisions } from "@/components/decisions";
 import { DispatchDesk } from "@/components/dispatch-desk";
 import { Financials } from "@/components/financials";
+import { HoursDesk } from "@/components/hours-desk";
 import { PlannedMaintenance } from "@/components/planned-maintenance";
 import { FindCompany } from "@/components/find-company";
 import { FindPartsOrder } from "@/components/find-parts-order";
@@ -64,6 +66,7 @@ const TAB_ICONS: Record<HomeTab, LucideIcon> = {
   "create-parts": PackagePlus,
   "find-parts": PackageSearch,
   "send-qb": Send,
+  dashboard: Clock,
   financials: ChartColumn,
   decisions: Scale,
   "planned-maintenance": Wrench,
@@ -86,6 +89,7 @@ function Panel({ tab, order, list }: { tab: HomeTab; order: string | null; list:
     return <SendToQb />;
   }
   if (tab === "financials") return <Financials />;
+  if (tab === "dashboard") return <HoursDesk />;
   if (tab === "decisions") return <Decisions />;
   if (tab === "planned-maintenance") return <PlannedMaintenance />;
   return null;

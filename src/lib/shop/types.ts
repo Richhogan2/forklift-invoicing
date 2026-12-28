@@ -159,6 +159,7 @@ export type LaborLine = {
   hours: number;
   rate: number;
   addedBy: string;
+  addedAt?: string;
 };
 
 export type PartLine = {
@@ -209,6 +210,7 @@ export type Job = {
   paidAt: string | null;
   assignedUserId: string;
   assignedName: string;
+  linkedBy?: string;
 };
 
 export type ShopSettings = {
@@ -274,6 +276,7 @@ export type HomeTab =
   | "customer-map"
   | "send-qb"
   | "financials"
+  | "dashboard"
   | "decisions"
   | "planned-maintenance";
 
@@ -291,11 +294,13 @@ export const HOME_TABS: { id: HomeTab; label: string }[] = [
   { id: "find-parts", label: "Find Parts Order" },
   { id: "send-qb", label: "Send to QB" },
   { id: "financials", label: "Financials" },
+  { id: "dashboard", label: "Dashboard" },
   { id: "decisions", label: "Decisions" },
   { id: "planned-maintenance", label: "Planned Maintenance" },
 ];
 
 export const HOME_SECTIONS: { label: string; tabs: HomeTab[] }[] = [
+  { label: "Dashboard", tabs: ["dashboard"] },
   { label: "Company and truck", tabs: ["create-company", "find-company", "find-truck", "service-area", "customer-map"] },
   { label: "Work orders", tabs: ["create-wo", "find-wo", "create-po", "find-po"] },
   { label: "Parts", tabs: ["create-parts", "find-parts"] },
@@ -422,6 +427,7 @@ export type PartsOrder = {
   qbSentAt: string | null;
   qbSentHash: string | null;
   paidAt: string | null;
+  creatorInitials?: string;
   log?: DocLog[];
 };
 

@@ -14,7 +14,7 @@ import type {
 
 const FLAG = "service-desk-demo";
 const DATA = "service-desk-demo-data";
-const DEMO_VERSION = 4;
+const DEMO_VERSION = 5;
 
 export const DEMO_ACTORS: ShopMember[] = [
   { userId: "demo-admin", name: "Avery Admin", email: "admin@demoshop.example", role: "owner", shortCode: "AA" },
@@ -104,7 +104,7 @@ export function demoSeed(): DemoBoard {
     return {
       id: `demo-job-${index + 1}`,
       number: 1001 + index,
-      creatorInitials: "DM",
+      creatorInitials: "DD",
       customerName: company.contactName,
       company: company.name,
       phone: company.phone,
@@ -132,7 +132,7 @@ export function demoSeed(): DemoBoard {
       startedAt: started ? when : null,
       completedAt: completed ? when : null,
       labor: started
-        ? [{ id: `demo-labor-${index + 1}`, description: pm ? "Planned maintenance on site." : "Diagnosed and repaired the truck.", hours: 1 + (index % 3), rate: 135, addedBy: "DM" }]
+        ? [{ id: `demo-labor-${index + 1}`, description: pm ? "Planned maintenance on site." : "Diagnosed and repaired the truck.", hours: index === 2 ? 3 : 1 + (index % 3), rate: 135, addedBy: DEMO_ACTORS[index % DEMO_ACTORS.length].shortCode, addedAt: index === 2 ? new Date().toISOString() : when }]
         : [],
       parts: started && !pm
         ? [{ id: `demo-part-${index + 1}`, partNumber: `P-${100 + index}`, description: "Service part", qty: 1, price: 24 + index, addedBy: "DM" }]
@@ -146,6 +146,7 @@ export function demoSeed(): DemoBoard {
       paidAt: null,
       assignedUserId: DEMO_ACTORS[index % DEMO_ACTORS.length].userId,
       assignedName: DEMO_ACTORS[index % DEMO_ACTORS.length].name,
+      linkedBy: "DD",
     };
   });
 
@@ -183,6 +184,7 @@ export function demoSeed(): DemoBoard {
       paymentType: PAYMENT_TYPE[index % 3],
       paymentDetail: PAYMENT_DETAIL[index % 3],
       status: PARTS_STATUS[index % 4],
+      creatorInitials: "DD",
       createdAt: when,
       qbSentAt: null,
       qbSentHash: null,
@@ -198,7 +200,7 @@ export function demoSeed(): DemoBoard {
     return {
       id: `demo-po-${index + 1}`,
       number: 1050 + index,
-      creatorInitials: "DM",
+      creatorInitials: "DD",
       description: `Parts for ${company.name}`,
       price: Math.round(cost * (1 + markup / 100)),
       cost,

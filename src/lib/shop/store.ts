@@ -716,7 +716,7 @@ export const useShop = create<ShopState>((set, get) => ({
       const job: Job = {
         id: crypto.randomUUID(),
         number,
-        creatorInitials: "DM",
+        creatorInitials: actorCode(state),
         customerName: input.customerName,
         company: input.company,
         phone: input.phone,
@@ -865,6 +865,7 @@ export const useShop = create<ShopState>((set, get) => ({
         ...input,
         id: crypto.randomUUID(),
         number,
+        creatorInitials: actorCode(get()),
         createdAt: now,
         qbSentAt: null,
         qbSentHash: null,
@@ -1020,7 +1021,7 @@ export const useShop = create<ShopState>((set, get) => ({
         status: "pending",
         startedAt: new Date().toISOString(),
         taxPercent: settings.taxPercent,
-        labor: [{ id: lineId, description: "", hours: 1, rate: settings.laborRate, addedBy: actorCode(get()) }],
+        labor: [{ id: lineId, description: "", hours: 1, rate: settings.laborRate, addedBy: actorCode(get()), addedAt: new Date().toISOString() }],
       })),
     });
     if (isDemo()) {
@@ -1038,7 +1039,7 @@ export const useShop = create<ShopState>((set, get) => ({
     set({
       jobs: mapJob(get().jobs, id, (job) => ({
         ...job,
-        labor: [...job.labor, { id: lineId, description: "", hours: 1, rate, addedBy: actorCode(get()) }],
+        labor: [...job.labor, { id: lineId, description: "", hours: 1, rate, addedBy: actorCode(get()), addedAt: new Date().toISOString() }],
       })),
     });
     if (isDemo()) {
@@ -1265,7 +1266,7 @@ export const useShop = create<ShopState>((set, get) => ({
     }
     const member = get().members.find((item) => item.userId === userId);
     if (!member) throw new Error("Choose a person on this shop.");
-    const linked = { assignedUserId: member.userId, assignedName: member.name };
+    const linked = { assignedUserId: member.userId, assignedName: member.name, linkedBy: actorCode(get()) };
     if (isDemo()) {
       set({ jobs: mapJob(get().jobs, id, (job) => ({ ...job, ...linked })), error: null });
       saveDemoFromState();
@@ -1302,7 +1303,7 @@ export const useShop = create<ShopState>((set, get) => ({
       const po: PurchaseOrder = {
         id: crypto.randomUUID(),
         number,
-        creatorInitials: "DM",
+        creatorInitials: actorCode(state),
         description: input.description,
         price: input.price,
         cost: input.cost,

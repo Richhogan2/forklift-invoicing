@@ -69,6 +69,7 @@ async function database() {
       payment_type text not null,
       payment_detail text not null,
       order_status text not null,
+      creator_initials text not null default '',
       created_at timestamptz not null default now(),
       unique (shop_id, number)
     );

@@ -97,6 +97,7 @@ function laborLine(value: unknown): LaborLine {
     hours: capped(row.hours, MAX_HOURS),
     rate: capped(row.rate, MAX_RATE),
     addedBy: code(row.addedBy),
+    addedAt: when(row.addedAt) ?? undefined,
   };
 }
 
@@ -212,6 +213,7 @@ export function parseBackup(value: unknown): ShopBackup {
       paidAt: when(row.paidAt),
       assignedUserId: str(row.assignedUserId, 80),
       assignedName: str(row.assignedName, 80),
+      linkedBy: code(row.linkedBy),
     };
   });
 
@@ -367,6 +369,7 @@ function partsOrderRecords(value: unknown): PartsOrder[] {
       qbSentAt: when(row.qbSentAt),
       qbSentHash: str(row.qbSentHash, 32) || null,
       paidAt: when(row.paidAt),
+      creatorInitials: code(row.creatorInitials),
       log: docLogs(row.log),
     };
   });

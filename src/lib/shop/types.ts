@@ -317,6 +317,22 @@ export function openedTab(value: unknown): HomeTab | null {
   return HOME_TABS.some((tab) => tab.id === value) ? (value as HomeTab) : null;
 }
 
+function emptySearch(value: unknown): boolean {
+  if (value == null) return true;
+  if (typeof value !== "string") return true;
+  const text = value.trim().toLowerCase();
+  return text === "" || text === "null" || text === "undefined";
+}
+
+export function homeSearch(search: Record<string, unknown>): { tab: HomeTab | null; order: string | null; list: "new" | "pending" | null } {
+  const order = typeof search.order === "string" ? search.order.trim() : "";
+  return {
+    tab: search.desk === "tech" && emptySearch(search.tab) ? "find-wo" : openedTab(search.tab),
+    order: !order || order.toLowerCase() === "null" || order.toLowerCase() === "undefined" ? null : order,
+    list: search.list === "new" || search.list === "pending" ? search.list : null,
+  };
+}
+
 export type ShopDecision = {
   id: string;
   userId: string;

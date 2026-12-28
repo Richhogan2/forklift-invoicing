@@ -1,14 +1,13 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, stripSearchParams } from "@tanstack/react-router";
 import { DeskHome } from "@/components/desk-home";
 import { ShopAccess } from "@/components/shop-hydrator";
-import { openedTab } from "@/lib/shop/types";
+import { homeSearch } from "@/lib/shop/types";
 
 export const Route = createFileRoute("/")({
-  validateSearch: (search: Record<string, unknown>): { tab: ReturnType<typeof openedTab>; order: string | null; list: "new" | "pending" | null } => ({
-    tab: search.desk === "tech" && search.tab == null ? "find-wo" : openedTab(search.tab),
-    order: typeof search.order === "string" && search.order.trim() ? search.order : null,
-    list: search.list === "new" || search.list === "pending" ? search.list : null,
-  }),
+  validateSearch: (search: Record<string, unknown>) => homeSearch(search),
+  search: {
+    middlewares: [stripSearchParams({ tab: null, order: null, list: null })],
+  },
   component: Home,
 });
 

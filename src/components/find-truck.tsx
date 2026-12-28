@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Field, TextInput } from "@/components/ui";
+import { techCanSeeJob } from "@/lib/shop/assign";
 import { invoiceLabel, partsLabel } from "@/lib/shop/money";
 import { useShop } from "@/lib/shop/store";
 import {
@@ -24,11 +25,16 @@ function Detail({ label, value }: { label: string; value: string }) {
 
 export function FindTruck() {
   const jobs = useShop((state) => state.jobs);
+  const role = useShop((state) => state.role);
+  const userId = useShop((state) => state.userId);
   const partsOrders = useShop((state) => state.partsOrders);
   const [searchBy, setSearchBy] = useState<TruckSearchBy>("make");
   const [query, setQuery] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const trucks = useMemo(() => truckList(jobs, partsOrders), [jobs, partsOrders]);
+  const trucks = useMemo(
+    () => truckList(jobs.filter((job) => techCanSeeJob(job, userId, role)), partsOrders),
+    [jobs, userId, role, partsOrders],
+  );
   const shown = filterTrucks(trucks, searchBy, query);
   const selected = selectedKey ? trucks.find((truck) => truck.key === selectedKey) : undefined;
 

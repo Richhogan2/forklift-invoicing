@@ -7,6 +7,7 @@ import { SyncStatus } from "@/components/sync-status";
 import { Button, Field, NumberField, TextArea, TextInput } from "@/components/ui";
 import { QbNoticeBanner } from "@/components/qb-notice";
 import { unpricedPartCount } from "@/lib/shop/books";
+import { techCanSeeJob } from "@/lib/shop/assign";
 import { invoicePlainText } from "@/lib/shop/export";
 import { invoiceLabel, laborAmount, money, partAmount, timeLabel, totals } from "@/lib/shop/money";
 import { lineCode } from "@/lib/shop/prefix";
@@ -30,14 +31,19 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
   const completeJob = useShop((state) => state.completeJob);
   const closeJob = useShop((state) => state.closeJob);
   const reopenJob = useShop((state) => state.reopenJob);
+  const assignJob = useShop((state) => state.assignJob);
   const deleteJob = useShop((state) => state.deleteJob);
   const role = useShop((state) => state.role);
+  const userId = useShop((state) => state.userId);
+  const members = useShop((state) => state.members);
   const markQuickBooksSent = useShop((state) => state.markQuickBooksSent);
   const [editing, setEditing] = useState(false);
   const [customerView, setCustomerView] = useState(false);
   const [signature, setSignature] = useState<string | null>(null);
   const [signerName, setSignerName] = useState("");
   const [signError, setSignError] = useState("");
+  const [linkError, setLinkError] = useState("");
+  const [linking, setLinking] = useState(false);
   const back = HOME_TABS.find((tab) => tab.id === from)?.label ?? "Home";
   const goHome = from === "create-wo";
   const backTo = { tab: goHome ? null : from, order: null, list: null };
@@ -65,6 +71,21 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
     );
   }
 
+  if (!techCanSeeJob(job, userId, role)) {
+    return (
+      <>
+        <ShopHeader
+          title="Work order"
+          onBack={() => {
+            void navigate({ to: "/", search: backTo });
+          }}
+          backLabel={goHome ? "Home" : back}
+        />
+        <p className="text-sm text-muted">That invoice is not linked to you.</p>
+      </>
+    );
+  }
+
   const locked = job.status === "completed";
   const summary = locked || customerView;
   const started = !!job.startedAt;
@@ -87,6 +108,18 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
     const saved = await completeJob(current.id, signature, signerName);
     if (!saved) setSignError("Could not save the signature.");
     else void navigate({ to: "/", search: { tab: null, order: null, list: null } });
+  }
+
+  async function linkPerson(personId: string) {
+    setLinking(true);
+    setLinkError("");
+    try {
+      await assignJob(current.id, personId);
+      void navigate({ to: "/", search: { tab: null, order: null, list: null } });
+    } catch (err) {
+      setLinkError(err instanceof Error ? err.message : "Could not link that person.");
+      setLinking(false);
+    }
   }
 
   return (
@@ -470,6 +503,34 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
       </article>
 
       <div className="no-print mt-4 grid gap-3">
+        {editor && !customerView && (job.status === "new" || job.status === "pending") && members.length > 0 ? (
+          <section className="rounded-xl border border-line bg-surface p-4">
+            <h2 className="text-lg font-medium text-ink">Link to</h2>
+            <p className="mt-1 text-sm text-muted">
+              Choose a person. This work order stays {job.status === "new" ? "new" : "pending"}.
+            </p>
+            <div className="mt-3 grid gap-2">
+              {members.map((member) => (
+                <button
+                  key={member.userId}
+                  type="button"
+                  disabled={linking}
+                  aria-pressed={job.assignedUserId === member.userId}
+                  onClick={() => void linkPerson(member.userId)}
+                  className={
+                    job.assignedUserId === member.userId
+                      ? "min-h-11 rounded-sm border border-accent bg-accent px-3 text-left text-sm font-medium text-accent-fg"
+                      : "min-h-11 rounded-sm border border-line bg-surface px-3 text-left text-sm font-medium text-ink"
+                  }
+                >
+                  {member.name || member.shortCode}
+                  {member.shortCode ? ` · ${member.shortCode}` : ""}
+                </button>
+              ))}
+            </div>
+            {linkError ? <p className="mt-2 text-sm text-danger">{linkError}</p> : null}
+          </section>
+        ) : null}
         {customerView ? (
           <>
             <section className="rounded-xl border border-line bg-surface p-4">

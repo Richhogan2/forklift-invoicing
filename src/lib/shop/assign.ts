@@ -9,3 +9,9 @@ export function assignedCounts(
     waiting: rows.filter((job) => job.status === "pending").length,
   };
 }
+
+export function techCanSeeJob(job: { status: string; assignedUserId?: string }, userId: string, role: string): boolean {
+  if (role === "owner" || role === "dispatcher") return true;
+  if (job.status === "completed") return true;
+  return userId !== "" && job.assignedUserId === userId;
+}

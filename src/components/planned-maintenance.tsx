@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { techCanSeeJob } from "@/lib/shop/assign";
 import { invoiceLabel } from "@/lib/shop/money";
 import { pmDueList, type PmBand } from "@/lib/shop/pm-due";
 import { useShop } from "@/lib/shop/store";
@@ -21,8 +22,10 @@ const BAND_CLASS: Record<PmBand, string> = {
 
 export function PlannedMaintenance() {
   const jobs = useShop((state) => state.jobs);
+  const role = useShop((state) => state.role);
+  const userId = useShop((state) => state.userId);
   const [band, setBand] = useState<PmBand | "all">("all");
-  const rows = useMemo(() => pmDueList(jobs), [jobs]);
+  const rows = useMemo(() => pmDueList(jobs.filter((job) => techCanSeeJob(job, userId, role))), [jobs, userId, role]);
   const shown = band === "all" ? rows : rows.filter((row) => row.band === band);
   const count = (id: PmBand | "all") => (id === "all" ? rows.length : rows.filter((row) => row.band === id).length);
 

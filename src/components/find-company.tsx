@@ -10,6 +10,7 @@ import {
   filterCompanies,
   type CompanySearchBy,
 } from "@/lib/shop/company-search";
+import { techCanSeeJob } from "@/lib/shop/assign";
 import { invoiceLabel, partsLabel } from "@/lib/shop/money";
 import { useShop } from "@/lib/shop/store";
 import { PARTS_STATUS_LABEL, STATUS_LABEL } from "@/lib/shop/types";
@@ -26,6 +27,8 @@ function Detail({ label, value }: { label: string; value: string }) {
 
 export function FindCompany() {
   const jobs = useShop((state) => state.jobs);
+  const role = useShop((state) => state.role);
+  const userId = useShop((state) => state.userId);
   const savedCompanies = useShop((state) => state.companies);
   const partsOrders = useShop((state) => state.partsOrders);
   const [searchBy, setSearchBy] = useState<CompanySearchBy>("name");
@@ -33,8 +36,8 @@ export function FindCompany() {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [trucksOpen, setTrucksOpen] = useState(false);
   const companies = useMemo(
-    () => companyList(jobs, savedCompanies, partsOrders),
-    [jobs, savedCompanies, partsOrders],
+    () => companyList(jobs.filter((job) => techCanSeeJob(job, userId, role)), savedCompanies, partsOrders),
+    [jobs, userId, role, savedCompanies, partsOrders],
   );
   const shown = filterCompanies(companies, searchBy, query);
   const selected = selectedKey ? companies.find((company) => company.key === selectedKey) : undefined;

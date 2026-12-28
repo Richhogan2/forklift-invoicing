@@ -1400,6 +1400,25 @@ export const closeJob = createServerFn({ method: "POST" })
     if (!updated[0]) throw new Error("Price the parts and keep the signature before closing.");
   });
 
+export const assignJob = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { id: string; userId: string }) => ({
+    id: recordId(input?.id, "Work order"),
+    userId: text(input?.userId, 80),
+  }))
+  .handler(async ({ context, data }) => {
+    const shopId = await requireEditor(context.userId);
+    const assigned = await assignedPerson(shopId, data.userId);
+    if (!assigned.userId) throw new Error("Choose a person on this shop.");
+    const sql = await getSql();
+    const updated = await sql<{ id: string }>`
+      update jobs set assigned_user_id = ${assigned.userId}, assigned_name = ${assigned.name}
+      where id = ${data.id} and shop_id = ${shopId} and status in ('new', 'pending')
+      returning id
+    `;
+    if (!updated[0]) throw new Error("A closed invoice cannot be linked.");
+  });
+
 export const reopenJob = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((id: string) => recordId(id, "Work order"))

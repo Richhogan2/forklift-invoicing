@@ -2,6 +2,7 @@ import { create } from "zustand";
 import {
   addLabor as addLaborFn,
   addPart as addPartFn,
+  assignJob as assignJobFn,
   completeJob as completeJobFn,
   closeJob as closeJobFn,
   createJob as createJobFn,
@@ -135,6 +136,7 @@ type ShopState = {
   completeJob: (id: string, signature: string, signerName: string) => Promise<Job | null>;
   closeJob: (id: string) => void;
   reopenJob: (id: string) => void;
+  assignJob: (id: string, userId: string) => Promise<void>;
   deleteJob: (id: string) => void;
   createPurchaseOrder: (input: NewPoInput) => Promise<PurchaseOrder>;
   savePurchaseOrder: (po: PurchaseOrder) => Promise<void>;
@@ -1253,6 +1255,30 @@ export const useShop = create<ShopState>((set, get) => ({
     void reopenJobFn({ data: id }).catch((error) => {
       if (!isOfflineError(error)) void get().refresh(true);
     });
+  },
+
+  assignJob: async (id, userId) => {
+    if (get().role === "tech") throw new Error("Only an administrator or a dispatcher can link a person.");
+    const current = get().jobs.find((job) => job.id === id);
+    if (!current || (current.status !== "new" && current.status !== "pending")) {
+      throw new Error("A closed invoice cannot be linked.");
+    }
+    const member = get().members.find((item) => item.userId === userId);
+    if (!member) throw new Error("Choose a person on this shop.");
+    const linked = { assignedUserId: member.userId, assignedName: member.name };
+    if (isDemo()) {
+      set({ jobs: mapJob(get().jobs, id, (job) => ({ ...job, ...linked })), error: null });
+      saveDemoFromState();
+      return;
+    }
+    if (!browserOnline()) throw new Error("That needs a connection.");
+    set({ jobs: mapJob(get().jobs, id, (job) => ({ ...job, ...linked })), error: null });
+    try {
+      await assignJobFn({ data: { id, userId: member.userId } });
+    } catch (error) {
+      await get().refresh(true);
+      throw error instanceof Error ? error : new Error("Could not link that person.");
+    }
   },
 
   deleteJob: (id) => {

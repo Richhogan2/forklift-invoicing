@@ -1,11 +1,14 @@
 import { Field } from "@/components/ui";
+import { techCanSeeJob } from "@/lib/shop/assign";
 import { invoiceLabel } from "@/lib/shop/money";
 import { useShop } from "@/lib/shop/store";
 
 export function WorkOrderPicker({ jobId, onChange }: { jobId: string; onChange: (id: string) => void }) {
   const jobs = useShop((state) => state.jobs);
+  const role = useShop((state) => state.role);
+  const userId = useShop((state) => state.userId);
   const choices = jobs
-    .filter((job) => job.status !== "completed" || job.id === jobId)
+    .filter((job) => techCanSeeJob(job, userId, role) && (job.status !== "completed" || job.id === jobId))
     .sort((a, b) => b.number - a.number);
 
   return (

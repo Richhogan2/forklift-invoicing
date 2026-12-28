@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { JobCard } from "@/components/ui";
 import { dayKey, dayLabel } from "@/lib/shop/money";
+import { techCanSeeJob } from "@/lib/shop/assign";
 import { useShop } from "@/lib/shop/store";
 import { STATUS_LABEL, type Job, type JobStatus } from "@/lib/shop/types";
 
@@ -18,18 +19,21 @@ function compareCreated(a: Job, b: Job, dir: SortDir) {
 
 export function TechDesk({ initialFilter = "all" }: { initialFilter?: Filter }) {
   const jobs = useShop((state) => state.jobs);
+  const role = useShop((state) => state.role);
+  const userId = useShop((state) => state.userId);
   const [filter, setFilter] = useState<Filter>(initialFilter);
   const [arrange, setArrange] = useState<Arrange>("date");
   const [dir, setDir] = useState<SortDir>("newest");
+  const allowed = useMemo(() => jobs.filter((job) => techCanSeeJob(job, userId, role)), [jobs, userId, role]);
 
   useEffect(() => {
     setFilter(initialFilter);
   }, [initialFilter]);
 
   const visible = useMemo(() => {
-    const list = jobs.filter((job) => (filter === "all" ? true : job.status === filter));
+    const list = allowed.filter((job) => (filter === "all" ? true : job.status === filter));
     return [...list].sort((a, b) => compareCreated(a, b, dir));
-  }, [jobs, filter, dir]);
+  }, [allowed, filter, dir]);
 
   const dateGroups = useMemo(() => {
     const groups = new Map<string, Job[]>();
@@ -44,12 +48,12 @@ export function TechDesk({ initialFilter = "all" }: { initialFilter?: Filter }) 
 
   const counts = useMemo(() => {
     return {
-      all: jobs.length,
-      new: jobs.filter((job) => job.status === "new").length,
-      pending: jobs.filter((job) => job.status === "pending").length,
-      completed: jobs.filter((job) => job.status === "completed").length,
+      all: allowed.length,
+      new: allowed.filter((job) => job.status === "new").length,
+      pending: allowed.filter((job) => job.status === "pending").length,
+      completed: allowed.filter((job) => job.status === "completed").length,
     };
-  }, [jobs]);
+  }, [allowed]);
 
   return (
     <div className="mt-5">

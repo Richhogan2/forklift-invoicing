@@ -1,4 +1,6 @@
-import { DAY_GOAL, WEEK_GOAL, hoursBoard, type DayBar, type DeskCounts, type TechHours } from "@/lib/shop/hours";
+import { useState } from "react";
+import { DAY_GOAL, WEEK_GOAL, hoursBoard, hoursOnDay, type DayBar, type DeskCounts, type TechHours } from "@/lib/shop/hours";
+import { invoiceLabel } from "@/lib/shop/money";
 import { useShop } from "@/lib/shop/store";
 
 function hoursLabel(value: number): string {
@@ -96,6 +98,9 @@ export function HoursDesk() {
   const board = hoursBoard(jobs, partsOrders, purchaseOrders, people);
   const mineTech = board.techs.find((person) => person.userId === userId);
   const mineDesk = board.dispatchers.find((person) => person.userId === userId);
+  const [day, setDay] = useState(board.todayKey);
+  const looked = hoursOnDay(jobs, people, day);
+  const dayLabel = new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 
   if (role === "tech") {
     return (
@@ -111,6 +116,46 @@ export function HoursDesk() {
 
   return (
     <div className="mt-5 grid gap-4">
+      <section className="rounded-xl border border-line bg-surface p-4">
+        <h2 className="text-lg font-medium text-ink">Look up a day</h2>
+        <p className="mt-1 text-sm text-muted">Hours each tech wrote on invoices that day.</p>
+        <label className="mt-3 block text-sm">
+          <span className="mb-1 block text-ink">Day</span>
+          <input
+            type="date"
+            value={day}
+            max={board.todayKey}
+            onChange={(event) => setDay(event.target.value || board.todayKey)}
+            className="min-h-11 w-full rounded-sm border border-line bg-surface px-3 text-base text-ink"
+          />
+        </label>
+        <p className="mt-3 text-sm font-medium text-ink">{Number.isNaN(new Date(`${day}T12:00:00`).getTime()) ? "Pick a day" : dayLabel}</p>
+        <div className="mt-3 grid gap-3">
+          {looked.map((person) => (
+            <div key={person.userId} className="rounded-lg bg-bg px-3 py-3">
+              <p className="text-sm font-medium text-ink">
+                {person.name}
+                <span className="text-muted"> · {person.code}</span>
+              </p>
+              <p className="mt-1 text-2xl font-medium text-ink">
+                {hoursLabel(person.hours)}
+                <span className="text-base font-normal text-muted"> / {DAY_GOAL} hrs</span>
+              </p>
+              {person.lines.length === 0 ? <p className="mt-1 text-sm text-muted">No hours that day.</p> : null}
+              <ul className="mt-2 grid gap-2">
+                {person.lines.map((line, index) => (
+                  <li key={`${line.jobId}-${index}`} className="text-sm text-ink">
+                    <span className="font-medium">{invoiceLabel(line.number, line.initials)}</span>
+                    {line.company ? <span className="text-muted"> · {line.company}</span> : null}
+                    <span className="text-muted"> · {hoursLabel(line.hours)} hrs</span>
+                    <span className="mt-1 block whitespace-pre-wrap text-muted">{line.description}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </section>
       <section className="grid gap-3">
         <h2 className="text-sm font-medium text-muted">Techs</h2>
         {board.techs.length === 0 ? <p className="text-sm text-muted">No techs yet.</p> : null}

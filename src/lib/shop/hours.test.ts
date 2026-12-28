@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hoursBoard, DAY_GOAL } from "./hours.ts";
+import { hoursBoard, hoursOnDay, DAY_GOAL } from "./hours.ts";
 import type { Job, PartsOrder, PurchaseOrder } from "./types.ts";
 
 const now = new Date("2026-12-27T15:00:00");
@@ -84,4 +84,17 @@ test("a tech sees today's hours against an 8 hour day", () => {
   assert.equal(board.dispatchers[0]?.linked, 3);
   assert.equal(board.dispatchers[0]?.parts, 1);
   assert.equal(board.dispatchers[0]?.purchaseOrders, 1);
+});
+
+test("an administrator can look up one day for each tech", () => {
+  const jobs = [
+    job({
+      labor: [{ id: "a", description: "Replaced the seal", hours: 5, rate: 135, addedBy: "TT", addedAt: "2026-12-27T10:00:00" }],
+    }),
+  ];
+  const people = [{ userId: "tech", name: "Terry", role: "tech", shortCode: "TT" }];
+  const day = hoursOnDay(jobs, people, "2026-12-27");
+  assert.equal(day[0]?.hours, 5);
+  assert.equal(day[0]?.lines[0]?.description, "Replaced the seal");
+  assert.equal(hoursOnDay(jobs, people, "2026-12-01")[0]?.hours, 0);
 });

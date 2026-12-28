@@ -104,6 +104,55 @@ export function hoursBoard(jobs: Job[], partsOrders: PartsOrder[], purchaseOrder
   return { techs, dispatchers, todayKey };
 }
 
+export type DayLine = {
+  jobId: string;
+  number: number;
+  initials: string;
+  company: string;
+  hours: number;
+  description: string;
+};
+
+export type TechDay = {
+  userId: string;
+  name: string;
+  code: string;
+  hours: number;
+  lines: DayLine[];
+};
+
+export function hoursOnDay(jobs: Job[], members: Person[], day: string): TechDay[] {
+  return members
+    .filter((member) => member.role === "tech" && lineCode(member.shortCode))
+    .map((member) => {
+      const code = lineCode(member.shortCode);
+      const lines: DayLine[] = [];
+      for (const job of jobs) {
+        for (const line of job.labor) {
+          if (lineCode(line.addedBy) !== code || !line.description.trim() || line.hours <= 0) continue;
+          const stamp = line.addedAt || job.startedAt || job.createdAt;
+          const date = new Date(stamp);
+          if (Number.isNaN(date.getTime()) || dayKey(date) !== day) continue;
+          lines.push({
+            jobId: job.id,
+            number: job.number,
+            initials: job.creatorInitials,
+            company: job.company || job.customerName,
+            hours: line.hours,
+            description: line.description.trim(),
+          });
+        }
+      }
+      return {
+        userId: member.userId,
+        name: member.name || code,
+        code,
+        hours: round1(lines.reduce((sum, line) => sum + line.hours, 0)),
+        lines,
+      };
+    });
+}
+
 export function hoursFor(board: ReturnType<typeof hoursBoard>, userId: string, code: string): TechHours | null {
   return board.techs.find((person) => person.userId === userId) ?? board.techs.find((person) => person.code === lineCode(code)) ?? null;
 }

@@ -93,6 +93,7 @@ function partsOrder(name: string, state: string): PartsOrder {
     truckMast: "",
     truckEngineMake: "",
     truckEngineSize: "",
+    supplier: "",
     lines: [],
     paymentType: "cash",
     paymentDetail: "cod",

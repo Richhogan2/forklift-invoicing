@@ -172,6 +172,7 @@ export function demoSeed(): DemoBoard {
       truckMast: "",
       truckEngineMake: "",
       truckEngineSize: "",
+      supplier: ["TVH", "LiftParts", "Local counter", "Dealer"][index % 4],
       lines: [{
         id: `demo-pline-${index + 1}`,
         partNumber: `FIL-${80 + index}`,

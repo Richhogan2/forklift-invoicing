@@ -363,6 +363,7 @@ function partsOrderRecords(value: unknown): PartsOrder[] {
       truckMast: str(row.truckMast, 80),
       truckEngineMake: str(row.truckEngineMake, 80),
       truckEngineSize: str(row.truckEngineSize, 80),
+      supplier: str(row.supplier, 120),
       lines,
       paymentType: paymentTypeOf(row.paymentType),
       paymentDetail: paymentDetailOf(row.paymentDetail),

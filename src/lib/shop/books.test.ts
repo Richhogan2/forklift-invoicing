@@ -156,6 +156,7 @@ test("parts margin is billed price minus company cost", () => {
     truckMast: "",
     truckEngineMake: "",
     truckEngineSize: "",
+    supplier: "",
     lines: [
       { id: "seal", partNumber: "SEAL", description: "Seal", qty: 2, price: 50, cost: 30, markup: 20 },
       { id: "old", partNumber: "OLD", description: "Old", qty: 1, price: 10, cost: 0, markup: 0 },

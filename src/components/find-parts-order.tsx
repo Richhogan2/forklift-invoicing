@@ -263,6 +263,13 @@ export function FindPartsOrder({ orderId = null }: { orderId?: string | null }) 
             <Field label="Truck Engine Size">
               <TextInput value={draft.truckEngineSize} onChange={(event) => patch({ truckEngineSize: event.target.value })} placeholder="Engine size" />
             </Field>
+            <Field label="Part supplier">
+              <TextInput
+                value={draft.supplier ?? ""}
+                onChange={(event) => patch({ supplier: event.target.value })}
+                placeholder="Who the parts come from"
+              />
+            </Field>
             <div className="flex items-center justify-between gap-3 pt-2">
               <h3 className="text-sm font-medium text-ink">Parts</h3>
               <Button type="button" variant="secondary" onClick={() => patch({ lines: [...draft.lines, blankLine()] })}>
@@ -420,7 +427,7 @@ export function FindPartsOrder({ orderId = null }: { orderId?: string | null }) 
                   {partsLabel(order.number)} · {order.companyName}
                 </p>
                 <p className="text-sm text-muted">
-                  {[order.contactName, PARTS_STATUS_LABEL[order.status]].filter(Boolean).join(" · ")}
+                  {[order.supplier, order.contactName, PARTS_STATUS_LABEL[order.status]].filter(Boolean).join(" · ")}
                 </p>
                 <p className="text-sm text-muted">
                   {order.lines[0]?.description || "No parts"}

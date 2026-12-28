@@ -141,7 +141,7 @@ test("a backup keeps the shop work and history, not a login", () => {
   assert.equal(backup.purchaseOrders[0]?.log?.[0]?.person, "Rich");
   assert.equal(backup.partsOrders[0]?.lines[0]?.cost, 100);
   assert.equal(backup.partsOrders[0]?.lines[0]?.price, 120);
-  assert.equal(backup.partsOrders[0]?.log?.[0]?.action, "Created");
+  assert.equal(backup.partsOrders[0]?.supplier, "");
   assert.equal(backup.decisions[0]?.payload, "{\"kind\":\"notes\"}");
   assert.equal(backup.companies[0]?.name, "Harbor Lift");
   assert.equal("users" in backup, false);

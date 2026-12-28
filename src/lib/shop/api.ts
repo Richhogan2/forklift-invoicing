@@ -199,6 +199,7 @@ async function ensureSchema(): Promise<void> {
     await sql`alter table jobs add column if not exists pm_price double precision not null default 0`;
     await sql`alter table jobs add column if not exists linked_by text not null default ''`;
     await sql`alter table parts_orders add column if not exists creator_initials text not null default ''`;
+    await sql`alter table parts_orders add column if not exists supplier text not null default ''`;
     await sql`
       create table if not exists shop_decisions (
         id text primary key,
@@ -656,7 +657,7 @@ async function loadPartsOrders(shopId: string): Promise<PartsOrder[]> {
     select id, number, company_name, phone, email, street, state, zip, contact_name, contact_phone,
            truck_make, truck_model, truck_serial, truck_sub_id, truck_mast, truck_engine_make, truck_engine_size,
            part_description, part_number, part_price, payment_type, payment_detail, order_status, created_at,
-           qb_sent_at, qb_sent_hash, paid_at, creator_initials
+           qb_sent_at, qb_sent_hash, paid_at, creator_initials, supplier
     from parts_orders where shop_id = ${shopId} order by created_at desc
   `;
   const lines = await sql<Record<string, unknown>>`
@@ -698,6 +699,7 @@ async function loadPartsOrders(shopId: string): Promise<PartsOrder[]> {
     truckMast: String(row.truck_mast ?? ""),
     truckEngineMake: String(row.truck_engine_make ?? ""),
     truckEngineSize: String(row.truck_engine_size ?? ""),
+    supplier: String(row.supplier ?? ""),
     lines: grouped.get(String(row.id)) ?? [
       {
         id: `${row.id}-line`,
@@ -778,6 +780,7 @@ function readNewPartsOrder(input: NewPartsOrderInput): NewPartsOrderInput {
     truckMast: text(input?.truckMast, 80),
     truckEngineMake: text(input?.truckEngineMake, 80),
     truckEngineSize: text(input?.truckEngineSize, 80),
+    supplier: text(input?.supplier, 120),
     lines,
     paymentType: paymentTypeOf(input?.paymentType),
     paymentDetail: paymentDetailOf(input?.paymentDetail),
@@ -1010,6 +1013,7 @@ export const savePartsOrder = createServerFn({ method: "POST" })
           truck_make = ${data.truckMake}, truck_model = ${data.truckModel}, truck_serial = ${data.truckSerial},
           truck_sub_id = ${data.truckSubId}, truck_mast = ${data.truckMast},
           truck_engine_make = ${data.truckEngineMake}, truck_engine_size = ${data.truckEngineSize},
+          supplier = ${data.supplier},
           part_description = ${first.description}, part_number = ${first.partNumber}, part_price = ${first.price},
           payment_type = ${data.paymentType}, payment_detail = ${data.paymentDetail}, order_status = ${data.status}
         where id = ${data.id} and shop_id = ${shopId}
@@ -1857,7 +1861,7 @@ export const restoreBackup = createServerFn({ method: "POST" })
             id, shop_id, number, company_name, phone, email, street, state, zip, contact_name, contact_phone,
             truck_make, truck_model, truck_serial, truck_sub_id, truck_mast, truck_engine_make, truck_engine_size,
             part_description, part_number, part_price, payment_type, payment_detail, order_status, created_at,
-            qb_sent_at, qb_sent_hash, paid_at, creator_initials
+            qb_sent_at, qb_sent_hash, paid_at, creator_initials, supplier
           ) values (
             ${order.id}, ${shopId}, ${order.number}, ${text(order.companyName, 120)}, ${text(order.phone, 40)},
             ${text(order.email, 160)}, ${text(order.street, 160)}, ${text(order.state, 40)}, ${text(order.zip, 12)},
@@ -1866,7 +1870,8 @@ export const restoreBackup = createServerFn({ method: "POST" })
             ${text(order.truckMast, 80)}, ${text(order.truckEngineMake, 80)}, ${text(order.truckEngineSize, 80)},
             ${text(first.description, 200)}, ${text(first.partNumber, 80)}, ${clampNumber(first.price, MAX_MONEY)},
             ${paymentTypeOf(order.paymentType)}, ${paymentDetailOf(order.paymentDetail)}, ${partsStatusOf(order.status)},
-            ${order.createdAt}, ${order.qbSentAt}, ${order.qbSentHash}, ${order.paidAt}, ${lineCode(order.creatorInitials)}
+            ${order.createdAt}, ${order.qbSentAt}, ${order.qbSentHash}, ${order.paidAt}, ${lineCode(order.creatorInitials)},
+            ${text(order.supplier, 120)}
           )
         `;
         for (let index = 0; index < order.lines.length; index += 1) {

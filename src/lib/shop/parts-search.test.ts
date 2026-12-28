@@ -42,6 +42,7 @@ function sample(
     truckMast: "",
     truckEngineMake: "",
     truckEngineSize: "",
+    supplier: "",
     lines: descriptions.map((description, index) => ({
       id: `${id}-${index}`,
       partNumber: `P${index}`,

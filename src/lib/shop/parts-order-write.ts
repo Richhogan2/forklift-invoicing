@@ -18,13 +18,13 @@ export async function insertPartsOrder(
     insert into parts_orders (
       id, shop_id, number, company_name, phone, email, street, state, zip, contact_name, contact_phone,
       truck_make, truck_model, truck_serial, truck_sub_id, truck_mast, truck_engine_make, truck_engine_size,
-      part_description, part_number, part_price, payment_type, payment_detail, order_status, creator_initials
+      part_description, part_number, part_price, payment_type, payment_detail, order_status, creator_initials, supplier
     )
     select ${id}, ${shopId}, next.number, ${data.companyName}, ${data.phone}, ${data.email}, ${data.street},
            ${data.state}, ${data.zip}, ${data.contactName}, ${data.contactPhone},
            ${data.truckMake}, ${data.truckModel}, ${data.truckSerial}, ${data.truckSubId}, ${data.truckMast},
            ${data.truckEngineMake}, ${data.truckEngineSize}, ${first.description}, ${first.partNumber},
-           ${first.price}, ${data.paymentType}, ${data.paymentDetail}, ${data.status}, ${initials}
+           ${first.price}, ${data.paymentType}, ${data.paymentDetail}, ${data.status}, ${initials}, ${data.supplier}
     from next
     returning number, created_at
   `;

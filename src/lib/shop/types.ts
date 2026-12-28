@@ -442,6 +442,7 @@ export type PartsOrder = {
   truckMast: string;
   truckEngineMake: string;
   truckEngineSize: string;
+  supplier: string;
   lines: PartsOrderLine[];
   paymentType: PaymentType;
   paymentDetail: PaymentDetail;

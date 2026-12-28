@@ -62,7 +62,7 @@ function Choice<T extends string>({
 }
 
 function blankLine(): PartsOrderLine {
-  return { id: crypto.randomUUID(), partNumber: "", description: "", qty: 1, price: 0, cost: 0, markup: 0 };
+  return { id: crypto.randomUUID(), partNumber: "", description: "", qty: 1, price: 0, cost: 0, markup: 0, supplier: "" };
 }
 
 function withCost(line: PartsOrderLine): PartsOrderLine {
@@ -263,13 +263,6 @@ export function FindPartsOrder({ orderId = null }: { orderId?: string | null }) 
             <Field label="Truck Engine Size">
               <TextInput value={draft.truckEngineSize} onChange={(event) => patch({ truckEngineSize: event.target.value })} placeholder="Engine size" />
             </Field>
-            <Field label="Part supplier">
-              <TextInput
-                value={draft.supplier ?? ""}
-                onChange={(event) => patch({ supplier: event.target.value })}
-                placeholder="Who the parts come from"
-              />
-            </Field>
             <div className="flex items-center justify-between gap-3 pt-2">
               <h3 className="text-sm font-medium text-ink">Parts</h3>
               <Button type="button" variant="secondary" onClick={() => patch({ lines: [...draft.lines, blankLine()] })}>
@@ -280,6 +273,16 @@ export function FindPartsOrder({ orderId = null }: { orderId?: string | null }) 
               const blankPrice = line.price <= 0 && (line.description.trim() || line.partNumber.trim());
               return (
               <div key={line.id} className={`part-grid ${blankPrice ? "needs-price rounded-lg bg-check p-2" : ""}`}>
+                <div className="part-supplier">
+                  <Field label="Part supplier">
+                    <TextInput
+                      aria-label="Part supplier"
+                      value={line.supplier ?? ""}
+                      onChange={(event) => patchLine(line.id, { supplier: event.target.value })}
+                      placeholder="Who this part comes from"
+                    />
+                  </Field>
+                </div>
                 <TextInput
                   aria-label="Part number"
                   placeholder="Part #"
@@ -427,10 +430,11 @@ export function FindPartsOrder({ orderId = null }: { orderId?: string | null }) 
                   {partsLabel(order.number)} · {order.companyName}
                 </p>
                 <p className="text-sm text-muted">
-                  {[order.supplier, order.contactName, PARTS_STATUS_LABEL[order.status]].filter(Boolean).join(" · ")}
+                  {[order.contactName, PARTS_STATUS_LABEL[order.status]].filter(Boolean).join(" · ")}
                 </p>
                 <p className="text-sm text-muted">
                   {order.lines[0]?.description || "No parts"}
+                  {order.lines[0]?.supplier?.trim() ? ` · ${order.lines[0].supplier.trim()}` : ""}
                   {order.lines.length > 1 ? ` · ${order.lines.length} parts` : ""}
                 </p>
                 {needsPrice ? <p className="mt-1 text-xs font-medium text-ink">Part with no price</p> : null}

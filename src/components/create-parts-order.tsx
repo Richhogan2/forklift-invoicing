@@ -34,10 +34,10 @@ const EMPTY = {
   truckEngineSize: "",
 };
 
-type DraftLine = { id: string; partNumber: string; description: string; qty: number; price: number; cost: number; markup: number };
+type DraftLine = { id: string; partNumber: string; description: string; qty: number; price: number; cost: number; markup: number; supplier: string };
 
 function blankLine(): DraftLine {
-  return { id: crypto.randomUUID(), partNumber: "", description: "", qty: 1, price: 0, cost: 0, markup: 0 };
+  return { id: crypto.randomUUID(), partNumber: "", description: "", qty: 1, price: 0, cost: 0, markup: 0, supplier: "" };
 }
 
 function Choice<T extends string>({
@@ -89,7 +89,6 @@ export function CreatePartsOrder() {
   const [paymentType, setPaymentType] = useState<PaymentType>("cash");
   const [paymentDetail, setPaymentDetail] = useState<PaymentDetail>("cod");
   const [status, setStatus] = useState<PartsStatus>("not_ordered");
-  const [supplier, setSupplier] = useState("");
   const [customerMode, setCustomerMode] = useState<"new" | "existing">("existing");
   const [showCustomer, setShowCustomer] = useState(false);
   const [linkedContacts, setLinkedContacts] = useState<{ name: string; phone: string }[]>([]);
@@ -184,7 +183,6 @@ export function CreatePartsOrder() {
         truckMast: form.truckMast,
         truckEngineMake: form.truckEngineMake,
         truckEngineSize: form.truckEngineSize,
-        supplier,
         lines: kept,
         paymentType,
         paymentDetail,
@@ -196,7 +194,6 @@ export function CreatePartsOrder() {
       setPaymentType("cash");
       setPaymentDetail("cod");
       setStatus("not_ordered");
-      setSupplier("");
       setCustomerMode("existing");
       setShowCustomer(false);
       setLinkedContacts([]);
@@ -358,14 +355,6 @@ export function CreatePartsOrder() {
           </Field>
             </>
           ) : null}
-          <Field label="Part supplier">
-            <TextInput
-              value={supplier}
-              onChange={(event) => setSupplier(event.target.value)}
-              placeholder="Who the parts come from"
-              autoComplete="organization"
-            />
-          </Field>
           <div className="flex items-center justify-between gap-3 pt-2">
             <h3 className="text-sm font-medium text-ink">Parts</h3>
             <Button type="button" variant="secondary" onClick={() => setLines((current) => [...current, blankLine()])}>
@@ -374,6 +363,20 @@ export function CreatePartsOrder() {
           </div>
           {lines.map((line) => (
             <div key={line.id} className="part-grid">
+              <div className="part-supplier">
+                <Field label="Part supplier">
+                  <TextInput
+                    aria-label="Part supplier"
+                    value={line.supplier}
+                    onChange={(event) =>
+                      setLines((current) =>
+                        current.map((item) => (item.id === line.id ? { ...item, supplier: event.target.value } : item)),
+                      )
+                    }
+                    placeholder="Who this part comes from"
+                  />
+                </Field>
+              </div>
               <TextInput
                 aria-label="Part number"
                 placeholder="Part #"
@@ -487,12 +490,11 @@ export function CreatePartsOrder() {
                 {order.lines
                   .map(
                     (line) =>
-                      `${line.description}${line.partNumber.trim() ? ` (${line.partNumber})` : ""} × ${line.qty} · ${money(line.qty * line.price)}`,
+                      `${line.description}${line.partNumber.trim() ? ` (${line.partNumber})` : ""}${line.supplier.trim() ? ` · ${line.supplier.trim()}` : ""} × ${line.qty} · ${money(line.qty * line.price)}`,
                   )
                   .join("; ")}
               </p>
               <p className="text-muted">
-                {order.supplier ? `${order.supplier} · ` : ""}
                 {PAYMENT_TYPE_LABEL[order.paymentType]} · {PAYMENT_DETAIL_LABEL[order.paymentDetail]} ·{" "}
                 {PARTS_STATUS_LABEL[order.status] ?? "Not ordered"} · {timeLabel(order.createdAt)}
               </p>

@@ -33,11 +33,10 @@ function order(id: string, lineId: string): NewPartsOrderInput {
     truckMast: "",
     truckEngineMake: "",
     truckEngineSize: "",
-    supplier: "TVH",
     paymentType: "cash",
     paymentDetail: "cod",
     status: "not_ordered",
-    lines: [{ id: lineId, partNumber: "SEAL", description: "Seal", qty: 1, price: 12, cost: 8, markup: 0 }],
+    lines: [{ id: lineId, partNumber: "SEAL", description: "Seal", qty: 1, price: 12, cost: 8, markup: 0, supplier: "TVH" }],
   };
 }
 
@@ -71,7 +70,6 @@ async function database() {
       payment_detail text not null,
       order_status text not null,
       creator_initials text not null default '',
-      supplier text not null default '',
       created_at timestamptz not null default now(),
       unique (shop_id, number)
     );
@@ -84,7 +82,8 @@ async function database() {
       qty double precision not null default 1,
       price double precision not null default 0,
       cost double precision not null default 0,
-      markup double precision not null default 0
+      markup double precision not null default 0,
+      supplier text not null default ''
     );
   `);
   await db.query("insert into shops (id, name) values ('shop-1', 'Test')");
@@ -97,9 +96,10 @@ test("two parts orders saved together get different numbers, and a failed save k
   const second = await db.transaction(async (tx) => insertPartsOrder(asSql(tx), "shop-1", "order-2", order("order-2", "line-2")));
   assert.equal(first.number, 1001);
   assert.equal(second.number, 1002);
-  const rows = await db.query<{ n: number; supplier: string }>("select count(*)::int as n, max(supplier) as supplier from parts_orders");
+  const rows = await db.query<{ n: number }>("select count(*)::int as n from parts_orders");
   assert.equal(Number(rows.rows[0].n), 2);
-  assert.equal(rows.rows[0].supplier, "TVH");
+  const lines = await db.query<{ supplier: string }>("select supplier from parts_order_lines where id = 'line-1'");
+  assert.equal(lines.rows[0].supplier, "TVH");
 
   await assert.rejects(
     db.transaction(async (tx) => {

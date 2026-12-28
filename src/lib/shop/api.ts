@@ -200,6 +200,7 @@ async function ensureSchema(): Promise<void> {
     await sql`alter table jobs add column if not exists linked_by text not null default ''`;
     await sql`alter table parts_orders add column if not exists creator_initials text not null default ''`;
     await sql`alter table parts_orders add column if not exists supplier text not null default ''`;
+    await sql`alter table parts_order_lines add column if not exists supplier text not null default ''`;
     await sql`
       create table if not exists shop_decisions (
         id text primary key,
@@ -657,11 +658,11 @@ async function loadPartsOrders(shopId: string): Promise<PartsOrder[]> {
     select id, number, company_name, phone, email, street, state, zip, contact_name, contact_phone,
            truck_make, truck_model, truck_serial, truck_sub_id, truck_mast, truck_engine_make, truck_engine_size,
            part_description, part_number, part_price, payment_type, payment_detail, order_status, created_at,
-           qb_sent_at, qb_sent_hash, paid_at, creator_initials, supplier
+           qb_sent_at, qb_sent_hash, paid_at, creator_initials
     from parts_orders where shop_id = ${shopId} order by created_at desc
   `;
   const lines = await sql<Record<string, unknown>>`
-    select lines.id, lines.parts_order_id, lines.part_number, lines.description, lines.qty, lines.price, lines.cost, lines.markup
+    select lines.id, lines.parts_order_id, lines.part_number, lines.description, lines.qty, lines.price, lines.cost, lines.markup, lines.supplier
     from parts_order_lines lines
     join parts_orders orders on orders.id = lines.parts_order_id
     where orders.shop_id = ${shopId}
@@ -678,6 +679,7 @@ async function loadPartsOrders(shopId: string): Promise<PartsOrder[]> {
       price: num(line.price),
       cost: num(line.cost),
       markup: num(line.markup),
+      supplier: String(line.supplier ?? ""),
     });
     grouped.set(String(line.parts_order_id), list);
   }
@@ -699,7 +701,6 @@ async function loadPartsOrders(shopId: string): Promise<PartsOrder[]> {
     truckMast: String(row.truck_mast ?? ""),
     truckEngineMake: String(row.truck_engine_make ?? ""),
     truckEngineSize: String(row.truck_engine_size ?? ""),
-    supplier: String(row.supplier ?? ""),
     lines: grouped.get(String(row.id)) ?? [
       {
         id: `${row.id}-line`,
@@ -709,6 +710,7 @@ async function loadPartsOrders(shopId: string): Promise<PartsOrder[]> {
         price: num(row.part_price),
         cost: num(row.part_price),
         markup: 0,
+        supplier: "",
       },
     ],
     paymentType: paymentTypeOf(row.payment_type),
@@ -762,7 +764,7 @@ function readNewPartsOrder(input: NewPartsOrderInput): NewPartsOrderInput {
     seen.add(id);
     if (!description) throw new Error("Enter a part description.");
     if (qty <= 0) throw new Error("Enter a quantity.");
-    return { id, partNumber, description, qty, price, cost, markup };
+    return { id, partNumber, description, qty, price, cost, markup, supplier: text(line?.supplier, 120) };
   });
   return {
     companyName,
@@ -780,7 +782,6 @@ function readNewPartsOrder(input: NewPartsOrderInput): NewPartsOrderInput {
     truckMast: text(input?.truckMast, 80),
     truckEngineMake: text(input?.truckEngineMake, 80),
     truckEngineSize: text(input?.truckEngineSize, 80),
-    supplier: text(input?.supplier, 120),
     lines,
     paymentType: paymentTypeOf(input?.paymentType),
     paymentDetail: paymentDetailOf(input?.paymentDetail),
@@ -1013,7 +1014,6 @@ export const savePartsOrder = createServerFn({ method: "POST" })
           truck_make = ${data.truckMake}, truck_model = ${data.truckModel}, truck_serial = ${data.truckSerial},
           truck_sub_id = ${data.truckSubId}, truck_mast = ${data.truckMast},
           truck_engine_make = ${data.truckEngineMake}, truck_engine_size = ${data.truckEngineSize},
-          supplier = ${data.supplier},
           part_description = ${first.description}, part_number = ${first.partNumber}, part_price = ${first.price},
           payment_type = ${data.paymentType}, payment_detail = ${data.paymentDetail}, order_status = ${data.status}
         where id = ${data.id} and shop_id = ${shopId}
@@ -1024,8 +1024,8 @@ export const savePartsOrder = createServerFn({ method: "POST" })
       for (let index = 0; index < data.lines.length; index += 1) {
         const line = data.lines[index];
         await sql`
-          insert into parts_order_lines (id, parts_order_id, position, part_number, description, qty, price, cost, markup)
-          values (${line.id}, ${data.id}, ${index}, ${line.partNumber}, ${line.description}, ${line.qty}, ${line.price}, ${line.cost}, ${line.markup})
+          insert into parts_order_lines (id, parts_order_id, position, part_number, description, qty, price, cost, markup, supplier)
+          values (${line.id}, ${data.id}, ${index}, ${line.partNumber}, ${line.description}, ${line.qty}, ${line.price}, ${line.cost}, ${line.markup}, ${line.supplier})
         `;
       }
     });
@@ -1861,7 +1861,7 @@ export const restoreBackup = createServerFn({ method: "POST" })
             id, shop_id, number, company_name, phone, email, street, state, zip, contact_name, contact_phone,
             truck_make, truck_model, truck_serial, truck_sub_id, truck_mast, truck_engine_make, truck_engine_size,
             part_description, part_number, part_price, payment_type, payment_detail, order_status, created_at,
-            qb_sent_at, qb_sent_hash, paid_at, creator_initials, supplier
+            qb_sent_at, qb_sent_hash, paid_at, creator_initials
           ) values (
             ${order.id}, ${shopId}, ${order.number}, ${text(order.companyName, 120)}, ${text(order.phone, 40)},
             ${text(order.email, 160)}, ${text(order.street, 160)}, ${text(order.state, 40)}, ${text(order.zip, 12)},
@@ -1870,15 +1870,14 @@ export const restoreBackup = createServerFn({ method: "POST" })
             ${text(order.truckMast, 80)}, ${text(order.truckEngineMake, 80)}, ${text(order.truckEngineSize, 80)},
             ${text(first.description, 200)}, ${text(first.partNumber, 80)}, ${clampNumber(first.price, MAX_MONEY)},
             ${paymentTypeOf(order.paymentType)}, ${paymentDetailOf(order.paymentDetail)}, ${partsStatusOf(order.status)},
-            ${order.createdAt}, ${order.qbSentAt}, ${order.qbSentHash}, ${order.paidAt}, ${lineCode(order.creatorInitials)},
-            ${text(order.supplier, 120)}
+            ${order.createdAt}, ${order.qbSentAt}, ${order.qbSentHash}, ${order.paidAt}, ${lineCode(order.creatorInitials)}
           )
         `;
         for (let index = 0; index < order.lines.length; index += 1) {
           const line = order.lines[index];
           await sql`
-            insert into parts_order_lines (id, parts_order_id, position, part_number, description, qty, price, cost, markup)
-            values (${line.id}, ${order.id}, ${index}, ${text(line.partNumber, 80)}, ${text(line.description, 200)}, ${clampNumber(line.qty, MAX_QTY) || 1}, ${clampNumber(line.price, MAX_MONEY)}, ${clampNumber(line.cost, MAX_MONEY)}, ${clampNumber(line.markup, 1000)})
+            insert into parts_order_lines (id, parts_order_id, position, part_number, description, qty, price, cost, markup, supplier)
+            values (${line.id}, ${order.id}, ${index}, ${text(line.partNumber, 80)}, ${text(line.description, 200)}, ${clampNumber(line.qty, MAX_QTY) || 1}, ${clampNumber(line.price, MAX_MONEY)}, ${clampNumber(line.cost, MAX_MONEY)}, ${clampNumber(line.markup, 1000)}, ${text(line.supplier, 120)})
           `;
         }
       }

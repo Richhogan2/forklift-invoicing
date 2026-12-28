@@ -140,7 +140,8 @@
   grid-column: 1 / -1;
 }
 
-.part-markup {
+.part-markup,
+.part-supplier {
   grid-column: 1 / -1;
 }
 

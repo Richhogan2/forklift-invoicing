@@ -363,7 +363,6 @@ function partsOrderRecords(value: unknown): PartsOrder[] {
       truckMast: str(row.truckMast, 80),
       truckEngineMake: str(row.truckEngineMake, 80),
       truckEngineSize: str(row.truckEngineSize, 80),
-      supplier: str(row.supplier, 120),
       lines,
       paymentType: paymentTypeOf(row.paymentType),
       paymentDetail: paymentDetailOf(row.paymentDetail),
@@ -443,6 +442,7 @@ function partsLines(row: Record<string, unknown>): PartsOrderLine[] {
         price: capped(line.price, MAX_MONEY),
         cost: capped(line.cost, MAX_MONEY),
         markup: capped(line.markup, 1000),
+        supplier: str(line.supplier, 120),
       };
     });
     const lineIds = new Set<string>();
@@ -463,6 +463,7 @@ function partsLines(row: Record<string, unknown>): PartsOrderLine[] {
       price: capped(row.partPrice, MAX_MONEY),
       cost: capped(row.partCost, MAX_MONEY),
       markup: capped(row.partMarkup, 1000),
+      supplier: str(row.supplier, 120),
     },
   ];
 }

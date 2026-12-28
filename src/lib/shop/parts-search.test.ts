@@ -42,7 +42,6 @@ function sample(
     truckMast: "",
     truckEngineMake: "",
     truckEngineSize: "",
-    supplier: "",
     lines: descriptions.map((description, index) => ({
       id: `${id}-${index}`,
       partNumber: `P${index}`,
@@ -51,6 +50,7 @@ function sample(
       price: 10,
       cost: 10,
       markup: 0,
+      supplier: "",
     })),
     paymentType: "cash" as PaymentType,
     paymentDetail: "cod" as PaymentDetail,

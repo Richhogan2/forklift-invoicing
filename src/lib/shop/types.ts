@@ -422,6 +422,7 @@ export type PartsOrderLine = {
   price: number;
   cost: number;
   markup: number;
+  supplier: string;
 };
 
 export type PartsOrder = {
@@ -442,7 +443,6 @@ export type PartsOrder = {
   truckMast: string;
   truckEngineMake: string;
   truckEngineSize: string;
-  supplier: string;
   lines: PartsOrderLine[];
   paymentType: PaymentType;
   paymentDetail: PaymentDetail;

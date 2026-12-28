@@ -100,7 +100,7 @@ function file(extra: Record<string, unknown> = {}): {
         zip: "",
         contactName: "",
         contactPhone: "",
-        lines: [{ id: "line-1", partNumber: "H-10", description: "Hose", qty: 1, price: 120, cost: 100, markup: 20 }],
+        lines: [{ id: "line-1", partNumber: "H-10", description: "Hose", qty: 1, price: 120, cost: 100, markup: 20, supplier: "TVH" }],
         paymentType: "cc",
         paymentDetail: "net30",
         status: "ordered",
@@ -141,7 +141,7 @@ test("a backup keeps the shop work and history, not a login", () => {
   assert.equal(backup.purchaseOrders[0]?.log?.[0]?.person, "Rich");
   assert.equal(backup.partsOrders[0]?.lines[0]?.cost, 100);
   assert.equal(backup.partsOrders[0]?.lines[0]?.price, 120);
-  assert.equal(backup.partsOrders[0]?.supplier, "");
+  assert.equal(backup.partsOrders[0]?.lines[0]?.supplier, "TVH");
   assert.equal(backup.decisions[0]?.payload, "{\"kind\":\"notes\"}");
   assert.equal(backup.companies[0]?.name, "Harbor Lift");
   assert.equal("users" in backup, false);

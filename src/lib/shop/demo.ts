@@ -172,7 +172,6 @@ export function demoSeed(): DemoBoard {
       truckMast: "",
       truckEngineMake: "",
       truckEngineSize: "",
-      supplier: ["TVH", "LiftParts", "Local counter", "Dealer"][index % 4],
       lines: [{
         id: `demo-pline-${index + 1}`,
         partNumber: `FIL-${80 + index}`,
@@ -181,6 +180,7 @@ export function demoSeed(): DemoBoard {
         price: Math.round(cost * (1 + markup / 100)),
         cost,
         markup,
+        supplier: ["TVH", "LiftParts", "Local counter", "Dealer"][index % 4],
       }],
       paymentType: PAYMENT_TYPE[index % 3],
       paymentDetail: PAYMENT_DETAIL[index % 3],

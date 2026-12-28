@@ -83,7 +83,6 @@ function partsOnly(): PartsOrder {
     truckMast: "MST-P",
     truckEngineMake: "Nissan",
     truckEngineSize: "2.0L",
-    supplier: "",
     lines: [],
     paymentType: "cash",
     paymentDetail: "cod",

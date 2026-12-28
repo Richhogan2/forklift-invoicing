@@ -145,12 +145,17 @@ function readJson(value: string): unknown {
   }
 }
 
-export type JobStatus = "new" | "pending" | "completed";
+export type JobStatus = "new" | "pending" | "completed" | "void";
+
+export function jobStatusOf(value: unknown): JobStatus {
+  return value === "pending" || value === "completed" || value === "void" ? value : "new";
+}
 
 export const STATUS_LABEL: Record<JobStatus, string> = {
   new: "New Job",
   pending: "Pending",
   completed: "Completed",
+  void: "Void",
 };
 
 export type LaborLine = {
@@ -169,6 +174,7 @@ export type PartLine = {
   qty: number;
   price: number;
   addedBy: string;
+  noCharge?: boolean;
 };
 
 export type Job = {
@@ -192,6 +198,7 @@ export type Job = {
   truckEngineSize: string;
   orderType: OrderType;
   pmPlan: PmPlan | null;
+  pmAmount?: number;
   pmChecks: PmChecks;
   description: string;
   workNotes: string;

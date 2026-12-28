@@ -9,8 +9,8 @@ type Arrange = "date" | "status";
 type SortDir = "newest" | "oldest";
 type Filter = "all" | JobStatus;
 
-const FILTERS: Filter[] = ["all", "new", "pending", "completed"];
-const STATUS_ORDER: JobStatus[] = ["new", "pending", "completed"];
+const FILTERS: Filter[] = ["all", "new", "pending", "completed", "void"];
+const STATUS_ORDER: JobStatus[] = ["new", "pending", "completed", "void"];
 
 function compareCreated(a: Job, b: Job, dir: SortDir) {
   const delta = a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0;
@@ -52,6 +52,7 @@ export function TechDesk({ initialFilter = "all" }: { initialFilter?: Filter }) 
       new: allowed.filter((job) => job.status === "new").length,
       pending: allowed.filter((job) => job.status === "pending").length,
       completed: allowed.filter((job) => job.status === "completed").length,
+      void: allowed.filter((job) => job.status === "void").length,
     };
   }, [allowed]);
 

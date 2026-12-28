@@ -205,7 +205,7 @@ function overlay(server: Job, local: Job, ops: QueuedOp[]): Job {
   if (ops.some((op) => op.kind.startsWith("part"))) job = { ...job, parts: local.parts };
   if (ops.some((op) => op.kind === "signature")) {
     const parts = ops.some((op) => op.kind.startsWith("part")) ? local.parts : job.parts;
-    const waiting = job.status !== "completed" && unpricedPartCount(parts) > 0;
+    const waiting = (job.status === "new" || job.status === "pending") && unpricedPartCount(parts) > 0;
     job = {
       ...job,
       status: waiting ? "pending" : "completed",

@@ -79,8 +79,8 @@ function partsCost(order: PartsOrder): number {
   return round2(order.lines.reduce((sum, line) => sum + round2(line.qty * companyCost(line.cost, line.price, line.markup)), 0));
 }
 
-export function unpricedPartCount(lines: { price: number; description?: string; partNumber?: string }[]): number {
-  return lines.filter((line) => line.price <= 0 && ((line.description ?? "").trim() || (line.partNumber ?? "").trim())).length;
+export function unpricedPartCount(lines: { price: number; description?: string; partNumber?: string; noCharge?: boolean }[]): number {
+  return lines.filter((line) => !line.noCharge && line.price <= 0 && ((line.description ?? "").trim() || (line.partNumber ?? "").trim())).length;
 }
 
 export function companyBooks(
@@ -120,6 +120,7 @@ export function companyBooks(
   const zeroBills: ZeroBill[] = [];
 
   for (const job of jobs) {
+    if (job.status === "void") continue;
     if (!inside(job.createdAt)) continue;
     const money = totals(job);
     workOrders += 1;
@@ -246,7 +247,7 @@ function peopleBooks(
   };
 
   for (const job of jobs) {
-    if (!inside(job.createdAt)) continue;
+    if (job.status === "void" || !inside(job.createdAt)) continue;
     for (const line of job.labor) {
       if (!line.description.trim()) continue;
       const row = ensure(lineCode(line.addedBy) || "unknown");

@@ -1,6 +1,6 @@
 import { activePrefix } from "./prefix.ts";
 import type { Job, LaborLine, PartLine } from "@/lib/shop/types";
-import { pmPrice } from "./types.ts";
+import { pmPrice, type PmPlan } from "./types.ts";
 import { format, isToday, isYesterday, parseISO } from "date-fns";
 
 export function round2(n: number): number {
@@ -34,9 +34,15 @@ export function companyCost(cost: number, price: number, markup: number): number
   return round2(price);
 }
 
-export function totals(job: Pick<Job, "labor" | "parts" | "taxPercent" | "orderType" | "pmPlan">) {
+export function jobPmAmount(job: { orderType?: string; pmPlan?: PmPlan | null; pmAmount?: number }): number {
+  if (job.orderType !== "pm") return 0;
+  if (typeof job.pmAmount === "number" && job.pmAmount > 0) return round2(job.pmAmount);
+  return pmPrice(job.pmPlan ?? null);
+}
+
+export function totals(job: Pick<Job, "labor" | "parts" | "taxPercent" | "orderType" | "pmPlan" | "pmAmount">) {
   const labor = round2(job.labor.reduce((sum, line) => sum + laborAmount(line), 0));
-  const pm = job.orderType === "pm" ? pmPrice(job.pmPlan) : 0;
+  const pm = jobPmAmount(job);
   const parts = round2(job.parts.reduce((sum, line) => sum + partAmount(line), 0));
   const subtotal = round2(labor + pm + parts);
   const tax = round2(subtotal * (job.taxPercent / 100));

@@ -51,7 +51,7 @@ export function SendToQb() {
   const [picked, setPicked] = useState<string[]>([]);
 
   const rows = useMemo(() => {
-    const work: Row[] = jobs.map((job) => ({
+    const work: Row[] = jobs.filter((job) => job.status !== "void").map((job) => ({
       key: `work:${job.id}`,
       kind: "work",
       id: job.id,

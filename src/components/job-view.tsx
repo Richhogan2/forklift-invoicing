@@ -9,11 +9,11 @@ import { QbNoticeBanner } from "@/components/qb-notice";
 import { unpricedPartCount } from "@/lib/shop/books";
 import { techCanSeeJob } from "@/lib/shop/assign";
 import { invoicePlainText } from "@/lib/shop/export";
-import { invoiceLabel, laborAmount, money, partAmount, timeLabel, totals } from "@/lib/shop/money";
+import { invoiceLabel, jobPmAmount, laborAmount, money, partAmount, timeLabel, totals } from "@/lib/shop/money";
 import { lineCode } from "@/lib/shop/prefix";
 import { workOrderQbHash, workOrderQbNotice } from "@/lib/shop/qb-status";
 import { useShop } from "@/lib/shop/store";
-import { HOME_TABS, ORDER_TYPE_LABEL, STATUS_LABEL, PM_CHECK_OPTIONS, PM_LISTS, PM_PLANS, pmPrice, type HomeTab, type PmCheck, type PmCheckStatus, type PmPlan } from "@/lib/shop/types";
+import { HOME_TABS, ORDER_TYPE_LABEL, STATUS_LABEL, PM_CHECK_OPTIONS, PM_LISTS, PM_PLANS, type HomeTab, type PmCheck, type PmCheckStatus, type PmPlan } from "@/lib/shop/types";
 
 export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
   const navigate = useNavigate();
@@ -33,6 +33,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
   const reopenJob = useShop((state) => state.reopenJob);
   const assignJob = useShop((state) => state.assignJob);
   const deleteJob = useShop((state) => state.deleteJob);
+  const voidJob = useShop((state) => state.voidJob);
   const role = useShop((state) => state.role);
   const userId = useShop((state) => state.userId);
   const members = useShop((state) => state.members);
@@ -86,7 +87,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
     );
   }
 
-  const locked = job.status === "completed";
+  const locked = job.status === "completed" || job.status === "void";
   const summary = locked || customerView;
   const started = !!job.startedAt;
   const bill = totals(job);
@@ -278,7 +279,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
               {job.orderType === "pm" && job.pmPlan ? (
                 <p className="font-medium text-ink">
                   {PM_PLANS.find((plan) => plan.id === job.pmPlan)?.label}
-                  {customerView ? "" : ` · ${money(pmPrice(job.pmPlan))}`}
+                  {customerView ? "" : ` · ${money(jobPmAmount(job))}`}
                 </p>
               ) : null}
               {job.company.trim() ? <p className="text-base font-medium text-ink">{job.company}</p> : null}
@@ -315,7 +316,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
                 {job.pmPlan
                   ? customerView
                     ? PM_PLANS.find((plan) => plan.id === job.pmPlan)?.label
-                    : `${PM_PLANS.find((plan) => plan.id === job.pmPlan)?.label} · ${money(pmPrice(job.pmPlan))}`
+                    : `${PM_PLANS.find((plan) => plan.id === job.pmPlan)?.label} · ${money(jobPmAmount(job))}`
                   : customerView
                     ? "Planned maintenance"
                     : "No PM price set"}
@@ -376,7 +377,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
                       />
                       <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
                         <NumberField label="Hours" value={line.hours} max={1000} onCommit={(hours) => updateLabor(job.id, line.id, { hours })} />
-                        <NumberField label="Rate" value={line.rate} onCommit={(rate) => updateLabor(job.id, line.id, { rate })} />
+                        {editor ? <NumberField label="Rate" value={line.rate} onCommit={(rate) => updateLabor(job.id, line.id, { rate })} /> : <p className="pb-3 text-sm text-muted">Rate {money(line.rate)}</p>}
                         <div className="flex items-center gap-2">
                           <AddedBy code={line.addedBy} />
                           <button type="button" className="no-print inline-flex min-h-11 items-center text-muted" aria-label="Remove labor" onClick={() => removeLabor(job.id, line.id)}>
@@ -405,14 +406,14 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
             {job.parts.length === 0 ? <p className="mt-2 text-sm text-muted">No parts yet.</p> : null}
             <div className="mt-2 grid gap-3">
               {job.parts.map((line) => {
-                const blankPrice = line.price <= 0 && (line.description.trim() || line.partNumber.trim());
+                const blankPrice = !line.noCharge && line.price <= 0 && (line.description.trim() || line.partNumber.trim());
                 return (
                   <div key={line.id} className={`grid gap-2 rounded-lg p-2 ${blankPrice && !customerView ? "needs-price bg-check" : ""}`}>
                     {summary ? (
                       <p className="flex min-w-0 items-baseline justify-between gap-2 text-sm text-ink">
                         <span className="min-w-0 wrap-anywhere">
                           {[line.partNumber.trim(), line.description.trim()].filter(Boolean).join(" ") || "Part"} — {line.qty}
-                          {customerView ? "" : ` × ${money(line.price)} — ${money(partAmount(line))}`}
+                          {customerView ? "" : line.noCharge ? " — No charge" : ` × ${money(line.price)} — ${money(partAmount(line))}`}
                         </span>
                         {customerView ? null : <AddedBy code={line.addedBy} />}
                       </p>
@@ -425,12 +426,22 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
                         <TextInput aria-label="Part description" placeholder="Part description" value={line.description} onChange={(event) => updatePart(job.id, line.id, { description: event.target.value })} />
                         <div className={`grid gap-2 ${editor ? "grid-cols-[1fr_1fr_auto]" : "grid-cols-[1fr_auto]"}`}>
                           <NumberField label="Quantity" value={line.qty} onCommit={(qty) => updatePart(job.id, line.id, { qty })} />
-                          {editor ? <NumberField label="Price" value={line.price} required={Boolean(blankPrice)} onCommit={(price) => updatePart(job.id, line.id, { price })} /> : null}
+                          {editor ? <NumberField label="Price" value={line.price} required={Boolean(blankPrice)} onCommit={(price) => updatePart(job.id, line.id, { price, noCharge: false })} /> : null}
                           <button type="button" className="no-print inline-flex min-h-11 items-center text-muted" aria-label="Remove part" onClick={() => removePart(job.id, line.id)}>
                             <X className="h-4 w-4" />
                           </button>
                         </div>
-                        {!editor ? <p className="text-sm text-muted">{blankPrice ? "No price yet" : `Price ${money(line.price)}`}</p> : null}
+                        {editor ? (
+                          <button
+                            type="button"
+                            aria-pressed={line.noCharge === true}
+                            className="min-h-11 self-start text-sm font-medium text-ink"
+                            onClick={() => updatePart(job.id, line.id, { noCharge: !line.noCharge, price: line.noCharge ? line.price : 0 })}
+                          >
+                            {line.noCharge ? "Remove no charge" : "No charge"}
+                          </button>
+                        ) : null}
+                        {!editor ? <p className="text-sm text-muted">{line.noCharge ? "No charge" : blankPrice ? "No price yet" : `Price ${money(line.price)}`}</p> : null}
                       </>
                     )}
                   </div>
@@ -442,7 +453,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
 
         {started ? (
           <section className="mt-5 border-t border-line pt-4 text-sm">
-            {!summary ? (
+            {!summary && editor ? (
               <Field label="Tax percent">
                 <NumberField label="Tax percent" value={job.taxPercent} max={100} onCommit={(taxPercent) => updateJob(job.id, { taxPercent })} />
               </Field>
@@ -584,7 +595,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
             )}
           </section>
         ) : null}
-        {locked && editor ? (
+        {job.status === "completed" && editor ? (
           <Button variant="secondary" className="w-full" onClick={() => reopenJob(job.id)}>
             Reopen
           </Button>
@@ -600,17 +611,22 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
         >
           Share invoice text
         </Button>
-        {role === "owner" || role === "dispatcher" ? (
+        {editor && job.status !== "void" ? (
         <Button
           variant="ghost"
           className="w-full text-danger"
           onClick={() => {
+            if (job.status === "completed") {
+              if (!window.confirm("Void this invoice? It stays on the record.")) return;
+              voidJob(job.id);
+              return;
+            }
             if (!window.confirm("Delete this work order?")) return;
             deleteJob(job.id);
             void navigate({ to: "/", search: { tab: from, order: null, list: null } });
           }}
         >
-          Delete work order
+          {job.status === "completed" ? "Void invoice" : "Delete work order"}
         </Button>
         ) : null}
           </>

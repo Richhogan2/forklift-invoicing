@@ -28,6 +28,7 @@ import {
 import {
   orderTypeOf,
   pmPlanOf,
+  pmPrice,
   pmChecksOf,
   partsStatusOf,
   paymentDetailOf,
@@ -35,6 +36,7 @@ import {
   type Company,
   type DocLog,
   type Job,
+  jobStatusOf,
   type JobStatus,
   type LaborLine,
   type NewCompanyInput,
@@ -192,6 +194,8 @@ async function ensureSchema(): Promise<void> {
     await sql`alter table labor_lines add column if not exists added_by text not null default ''`;
     await sql`alter table labor_lines add column if not exists added_at timestamptz`;
     await sql`alter table part_lines add column if not exists added_by text not null default ''`;
+    await sql`alter table part_lines add column if not exists no_charge boolean not null default false`;
+    await sql`alter table jobs add column if not exists pm_price double precision not null default 0`;
     await sql`alter table jobs add column if not exists linked_by text not null default ''`;
     await sql`alter table parts_orders add column if not exists creator_initials text not null default ''`;
     await sql`
@@ -365,7 +369,7 @@ async function loadBoard(shopId: string, userId: string): Promise<ShopBoard> {
   const jobRows = await sql<Record<string, unknown>>`
     select id, number, customer_name, company, phone, email, street, state, zip, contact_phone,
            truck_make, truck_model, truck_serial, truck_sub_id, truck_mast, truck_engine_make,
-           truck_engine_size, work_order_type, pm_plan, pm_checks, description, work_notes, status,
+           truck_engine_size, work_order_type, pm_plan, pm_checks, pm_price, description, work_notes, status,
            created_at, started_at, completed_at, tax_percent, signature, signer_name, signed_at, qb_sent_at,
            qb_sent_hash, paid_at, creator_initials, assigned_user_id, assigned_name, linked_by
     from jobs where shop_id = ${shopId}
@@ -379,7 +383,7 @@ async function loadBoard(shopId: string, userId: string): Promise<ShopBoard> {
     order by l.position
   `;
   const partRows = await sql<Record<string, unknown>>`
-    select p.id, p.job_id, p.part_number, p.description, p.qty, p.price, p.added_by
+    select p.id, p.job_id, p.part_number, p.description, p.qty, p.price, p.added_by, p.no_charge
     from part_lines p
     join jobs j on j.id = p.job_id
     where j.shop_id = ${shopId}
@@ -408,11 +412,12 @@ async function loadBoard(shopId: string, userId: string): Promise<ShopBoard> {
       qty: num(row.qty),
       price: num(row.price),
       addedBy: lineCode(String(row.added_by ?? "")),
+      noCharge: row.no_charge === true || row.no_charge === "t" || row.no_charge === "true" || row.no_charge === 1,
     });
     parts.set(String(row.job_id), list);
   }
   const jobs: Job[] = jobRows.map((row) => {
-    const status: JobStatus = row.status === "pending" || row.status === "completed" ? row.status : "new";
+    const status = jobStatusOf(row.status);
     return {
       id: String(row.id),
       number: num(row.number),
@@ -434,6 +439,7 @@ async function loadBoard(shopId: string, userId: string): Promise<ShopBoard> {
       truckEngineSize: String(row.truck_engine_size ?? ""),
       orderType: orderTypeOf(row.work_order_type),
       pmPlan: pmPlanOf(row.pm_plan),
+      pmAmount: num(row.pm_price),
       pmChecks: pmChecksOf(row.pm_checks),
       description: String(row.description ?? ""),
       workNotes: String(row.work_notes ?? ""),
@@ -874,13 +880,14 @@ export const createJob = createServerFn({ method: "POST" })
       insert into jobs (
         id, shop_id, number, customer_name, company, phone, email, description, status, tax_percent,
         street, state, zip, contact_phone, truck_make, truck_model, truck_serial, truck_sub_id,
-        truck_mast, truck_engine_make, truck_engine_size, work_order_type, pm_plan, assigned_user_id, assigned_name
+        truck_mast, truck_engine_make, truck_engine_size, work_order_type, pm_plan, pm_price, assigned_user_id, assigned_name
       )
       select ${id}, ${shopId}, bumped.next_number - 1, ${data.customerName}, ${data.company}, ${data.phone},
              ${data.email}, ${data.description}, ${data.status}, s.tax_percent,
              ${data.street}, ${data.state}, ${data.zip}, ${data.contactPhone}, ${data.truckMake},
              ${data.truckModel}, ${data.truckSerial}, ${data.truckSubId}, ${data.truckMast},
              ${data.truckEngineMake}, ${data.truckEngineSize}, ${data.orderType}, ${data.pmPlan},
+             ${data.orderType === "pm" ? pmPrice(data.pmPlan) : 0},
              ${assigned.userId}, ${assigned.name}
       from bumped join shops s on s.id = ${shopId}
       returning number
@@ -1068,19 +1075,29 @@ export const saveJob = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ context, data }) => {
-    const shopId = await requireShop(context.userId);
+    const member = await membershipFor(context.userId);
+    if (!member) throw new Error("Join a shop first.");
     await ensureSchema();
     const sql = await getSql();
+    const current = await sql<{ status: string; pm_plan: string | null; pm_price: unknown }>`
+      select status, pm_plan, pm_price from jobs where id = ${data.id} and shop_id = ${member.shopId}
+    `;
+    if (!current[0]) throw new Error("That work order is not on this shop.");
+    if (current[0].status === "completed" || current[0].status === "void") throw new Error("This work order is closed.");
+    const samePlan = (current[0].pm_plan ?? null) === data.pmPlan && data.orderType === "pm";
+    const stored = num(current[0].pm_price);
+    const pmAmount = data.orderType === "pm" && data.pmPlan ? (samePlan && stored > 0 ? stored : pmPrice(data.pmPlan)) : 0;
+    const keepTax = member.role === "tech";
     await sql`
       update jobs set
         customer_name = ${data.customerName}, company = ${data.company}, phone = ${data.phone}, email = ${data.email},
-        description = ${data.description}, tax_percent = ${data.taxPercent},
+        description = ${data.description}, tax_percent = case when ${keepTax} then tax_percent else ${data.taxPercent} end,
         street = ${data.street}, state = ${data.state}, zip = ${data.zip}, contact_phone = ${data.contactPhone},
         truck_make = ${data.truckMake}, truck_model = ${data.truckModel}, truck_serial = ${data.truckSerial},
         truck_sub_id = ${data.truckSubId}, truck_mast = ${data.truckMast},
         truck_engine_make = ${data.truckEngineMake}, truck_engine_size = ${data.truckEngineSize},
-        work_order_type = ${data.orderType}, pm_plan = ${data.pmPlan}, pm_checks = ${JSON.stringify(data.pmChecks)}
-      where id = ${data.id} and shop_id = ${shopId} and status <> 'completed'
+        work_order_type = ${data.orderType}, pm_plan = ${data.pmPlan}, pm_price = ${pmAmount}, pm_checks = ${JSON.stringify(data.pmChecks)}
+      where id = ${data.id} and shop_id = ${member.shopId} and status in ('new', 'pending')
     `;
   });
 
@@ -1097,7 +1114,7 @@ export const saveWorkNotes = createServerFn({ method: "POST" })
     const sql = await getSql();
     const updated = await sql<{ id: string }>`
       update jobs set work_notes = ${data.workNotes}
-      where id = ${data.id} and shop_id = ${shopId} and status <> 'completed'
+      where id = ${data.id} and shop_id = ${shopId} and status in ('new', 'pending')
         and (${data.force} or work_notes = ${data.base} or work_notes = ${data.workNotes})
       returning id
     `;
@@ -1121,7 +1138,7 @@ export const setIntakeStatus = createServerFn({ method: "POST" })
     const sql = await getSql();
     await sql`
       update jobs set status = ${data.status}
-      where id = ${data.id} and shop_id = ${shopId} and started_at is null and status <> 'completed'
+      where id = ${data.id} and shop_id = ${shopId} and started_at is null and status in ('new', 'pending')
     `;
   });
 
@@ -1140,7 +1157,7 @@ export const startJob = createServerFn({ method: "POST" })
     `;
     await sql`
       update jobs set status = 'pending', started_at = now(), tax_percent = ${num(shops[0]?.tax_percent)}
-      where id = ${data.id} and shop_id = ${shopId} and started_at is null and status <> 'completed'
+      where id = ${data.id} and shop_id = ${shopId} and started_at is null and status in ('new', 'pending')
     `;
     const opened = await sql<{ shop_id: string; status: string }>`
       select shop_id, status from jobs where id = ${data.id}
@@ -1152,7 +1169,7 @@ export const startJob = createServerFn({ method: "POST" })
       insert into labor_lines (id, job_id, position, description, hours, rate, added_by, added_at)
       select ${data.lineId || crypto.randomUUID()}, j.id, 0, '', 1, ${clampNumber(shops[0]?.labor_rate, MAX_RATE) || 135}, ${code}, now()
       from jobs j
-      where j.id = ${data.id} and j.shop_id = ${shopId} and j.status <> 'completed'
+      where j.id = ${data.id} and j.shop_id = ${shopId} and j.status in ('new', 'pending')
       on conflict (id) do nothing
     `;
   });
@@ -1174,7 +1191,7 @@ export const addLabor = createServerFn({ method: "POST" })
       insert into labor_lines (id, job_id, position, description, hours, rate, added_by, added_at)
       select ${data.lineId || crypto.randomUUID()}, j.id, ${num(counts[0]?.n)}, '', 1, ${clampNumber(shops[0]?.labor_rate, MAX_RATE) || 135}, ${code}, now()
       from jobs j
-      where j.id = ${data.jobId} and j.shop_id = ${shopId} and j.started_at is not null and j.status <> 'completed'
+      where j.id = ${data.jobId} and j.shop_id = ${shopId} and j.started_at is not null and j.status in ('new', 'pending')
       on conflict (id) do nothing
       returning id
     `;
@@ -1204,7 +1221,7 @@ export const addPart = createServerFn({ method: "POST" })
       insert into part_lines (id, job_id, position, part_number, description, qty, price, added_by)
       select ${data.lineId || crypto.randomUUID()}, j.id, ${num(counts[0]?.n)}, '', '', 1, 0, ${code}
       from jobs j
-      where j.id = ${data.jobId} and j.shop_id = ${shopId} and j.started_at is not null and j.status <> 'completed'
+      where j.id = ${data.jobId} and j.shop_id = ${shopId} and j.started_at is not null and j.status in ('new', 'pending')
       on conflict (id) do nothing
       returning id
     `;
@@ -1230,24 +1247,27 @@ export const saveLabor = createServerFn({ method: "POST" })
     },
   }))
   .handler(async ({ context, data }): Promise<WriteResult> => {
-    const shopId = await requireShop(context.userId);
+    const member = await membershipFor(context.userId);
+    if (!member) throw new Error("Join a shop first.");
     await ensureSchema();
     const sql = await getSql();
-    const code = await actorCode(shopId, context.userId);
+    const code = await actorCode(member.shopId, context.userId);
+    const keepRate = member.role === "tech";
     const updated = await sql<{ id: string }>`
       update labor_lines l set
-        description = ${data.line.description}, hours = ${data.line.hours}, rate = ${data.line.rate},
+        description = ${data.line.description}, hours = ${data.line.hours},
+        rate = case when ${keepRate} then l.rate else ${data.line.rate} end,
         added_by = case
           when l.description = '' and ${data.line.description} <> '' then ${code}
           else l.added_by
         end
       from jobs j
       where l.id = ${data.line.id} and l.job_id = ${data.jobId}
-        and j.id = l.job_id and j.shop_id = ${shopId} and j.status <> 'completed'
+        and j.id = l.job_id and j.shop_id = ${member.shopId} and j.status in ('new', 'pending')
       returning l.id
     `;
     if (updated[0]) return { ok: true };
-    return { ok: false, conflict: unchangedWriteConflict(await openJob(sql, shopId, data.jobId), "labor") };
+    return { ok: false, conflict: unchangedWriteConflict(await openJob(sql, member.shopId, data.jobId), "labor") };
   });
 
 export const savePart = createServerFn({ method: "POST" })
@@ -1260,6 +1280,7 @@ export const savePart = createServerFn({ method: "POST" })
       description: text(input?.line?.description, 200),
       qty: clampNumber(input?.line?.qty, MAX_QTY),
       price: clampNumber(input?.line?.price, MAX_MONEY),
+      noCharge: input?.line?.noCharge === true,
     },
   }))
   .handler(async ({ context, data }): Promise<WriteResult> => {
@@ -1272,14 +1293,16 @@ export const savePart = createServerFn({ method: "POST" })
     const updated = await sql<{ id: string }>`
       update part_lines p set
         part_number = ${data.line.partNumber}, description = ${data.line.description},
-        qty = ${data.line.qty}, price = case when ${keepPrice} then p.price else ${data.line.price} end,
+        qty = ${data.line.qty},
+        price = case when ${keepPrice} then p.price else ${data.line.price} end,
+        no_charge = case when ${keepPrice} then p.no_charge else ${data.line.noCharge} end,
         added_by = case
           when p.part_number = '' and p.description = '' and (${data.line.partNumber} <> '' or ${data.line.description} <> '') then ${code}
           else p.added_by
         end
       from jobs j
       where p.id = ${data.line.id} and p.job_id = ${data.jobId}
-        and j.id = p.job_id and j.shop_id = ${member.shopId} and j.status <> 'completed'
+        and j.id = p.job_id and j.shop_id = ${member.shopId} and j.status in ('new', 'pending')
       returning p.id
     `;
     if (updated[0]) return { ok: true };
@@ -1298,7 +1321,7 @@ export const removeLabor = createServerFn({ method: "POST" })
     await sql`
       delete from labor_lines l using jobs j
       where l.id = ${data.lineId} and l.job_id = ${data.jobId} and j.id = l.job_id and j.shop_id = ${shopId}
-        and j.status <> 'completed'
+        and j.status in ('new', 'pending')
     `;
   });
 
@@ -1314,7 +1337,7 @@ export const removePart = createServerFn({ method: "POST" })
     await sql`
       delete from part_lines p using jobs j
       where p.id = ${data.lineId} and p.job_id = ${data.jobId} and j.id = p.job_id and j.shop_id = ${shopId}
-        and j.status <> 'completed'
+        and j.status in ('new', 'pending')
     `;
   });
 
@@ -1369,21 +1392,21 @@ export const completeJob = createServerFn({ method: "POST" })
     if (existing[0].status === "completed") return;
     const waiting = await sql<{ n: number }>`
       select count(*)::int as n from part_lines
-      where job_id = ${data.id} and price <= 0
+      where job_id = ${data.id} and price <= 0 and not no_charge
         and (btrim(coalesce(description, '')) <> '' or btrim(coalesce(part_number, '')) <> '')
     `;
     const needsPrice = Number(waiting[0]?.n ?? 0) > 0;
     if (needsPrice) {
       await sql`
         update jobs set status = 'pending', completed_at = null, signature = ${data.signature}, signer_name = ${data.signerName}, signed_at = coalesce(signed_at, now())
-        where id = ${data.id} and shop_id = ${shopId} and status <> 'completed'
+        where id = ${data.id} and shop_id = ${shopId} and status in ('new', 'pending')
       `;
       return;
     }
     await sql`
       update jobs set status = 'completed', signature = ${data.signature}, signer_name = ${data.signerName},
         signed_at = coalesce(signed_at, now()), completed_at = coalesce(completed_at, now())
-      where id = ${data.id} and shop_id = ${shopId} and status <> 'completed'
+      where id = ${data.id} and shop_id = ${shopId} and status in ('new', 'pending')
     `;
   });
 
@@ -1395,11 +1418,11 @@ export const closeJob = createServerFn({ method: "POST" })
     const sql = await getSql();
     const updated = await sql<{ id: string }>`
       update jobs set status = 'completed', completed_at = coalesce(completed_at, now())
-      where id = ${id} and shop_id = ${shopId} and started_at is not null and status <> 'completed'
+      where id = ${id} and shop_id = ${shopId} and started_at is not null and status in ('new', 'pending')
         and signature is not null and btrim(signer_name) <> ''
         and not exists (
           select 1 from part_lines
-          where job_id = jobs.id and price <= 0
+          where job_id = jobs.id and price <= 0 and not no_charge
             and (btrim(coalesce(description, '')) <> '' or btrim(coalesce(part_number, '')) <> '')
         )
       returning id
@@ -1439,13 +1462,31 @@ export const reopenJob = createServerFn({ method: "POST" })
     `;
   });
 
+export const voidJob = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((id: string) => recordId(id, "Work order"))
+  .handler(async ({ context, data: id }) => {
+    const shopId = await requireEditor(context.userId);
+    const sql = await getSql();
+    const updated = await sql<{ id: string }>`
+      update jobs set status = 'void'
+      where id = ${id} and shop_id = ${shopId} and status = 'completed'
+      returning id
+    `;
+    if (!updated[0]) throw new Error("Only a closed invoice can be voided.");
+  });
+
 export const deleteJob = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((id: string) => recordId(id, "Work order"))
   .handler(async ({ context, data: id }) => {
     const shopId = await requireEditor(context.userId);
     const sql = await getSql();
-    await sql`delete from jobs where id = ${id} and shop_id = ${shopId}`;
+    const removed = await sql<{ id: string }>`
+      delete from jobs where id = ${id} and shop_id = ${shopId} and status in ('new', 'pending')
+      returning id
+    `;
+    if (!removed[0]) throw new Error("A closed invoice stays on the record. Void it instead.");
   });
 
 export const saveSettings = createServerFn({ method: "POST" })
@@ -1538,7 +1579,7 @@ export const saveOfflineJob = createServerFn({ method: "POST" })
           insert into jobs (
             id, shop_id, number, creator_initials, customer_name, company, phone, email, description, status, tax_percent,
             street, state, zip, contact_phone, truck_make, truck_model, truck_serial, truck_sub_id,
-            truck_mast, truck_engine_make, truck_engine_size, work_order_type, pm_plan, created_at,
+            truck_mast, truck_engine_make, truck_engine_size, work_order_type, pm_plan, pm_price, created_at,
             assigned_user_id, assigned_name
           )
           select ${id}, ${shopId}, ${number}, ${initials}, ${text(data.customerName, 120)}, ${text(data.company, 120)},
@@ -1546,7 +1587,7 @@ export const saveOfflineJob = createServerFn({ method: "POST" })
                  s.tax_percent, ${text(data.street, 160)}, ${text(data.state, 40)}, ${text(data.zip, 12)}, ${text(data.contactPhone, 20)},
                  ${text(data.truckMake, 80)}, ${text(data.truckModel, 80)}, ${text(data.truckSerial, 80)}, ${text(data.truckSubId, 80)},
                  ${text(data.truckMast, 80)}, ${text(data.truckEngineMake, 80)}, ${text(data.truckEngineSize, 80)},
-                 ${orderTypeOf(data.orderType)}, ${null}, ${iso(data.createdAt) ?? new Date().toISOString()},
+                 ${orderTypeOf(data.orderType)}, ${null}, ${0}, ${iso(data.createdAt) ?? new Date().toISOString()},
                  ${assigned.userId}, ${assigned.name}
           from shops s where s.id = ${shopId}
           on conflict (id) do nothing
@@ -1760,7 +1801,7 @@ export const restoreBackup = createServerFn({ method: "POST" })
             id, shop_id, number, creator_initials, customer_name, company, phone, email, description, work_notes, status,
             created_at, started_at, completed_at, tax_percent, signature, signer_name, signed_at, qb_sent_at,
             qb_sent_hash, paid_at, street, state, zip, contact_phone, truck_make, truck_model, truck_serial, truck_sub_id,
-            truck_mast, truck_engine_make, truck_engine_size, work_order_type, pm_plan, pm_checks,
+            truck_mast, truck_engine_make, truck_engine_size, work_order_type, pm_plan, pm_price, pm_checks,
             assigned_user_id, assigned_name, linked_by
           ) values (
             ${job.id}, ${shopId}, ${job.number}, ${namePrefix(job.creatorInitials).slice(0, 4)}, ${text(job.customerName, 120)}, ${text(job.company, 120)},
@@ -1769,7 +1810,7 @@ export const restoreBackup = createServerFn({ method: "POST" })
             ${job.signature}, ${text(job.signerName, 120)}, ${job.signedAt}, ${job.qbSentAt}, ${job.qbSentHash}, ${job.paidAt}, ${text(job.street, 160)}, ${text(job.state, 40)},
             ${text(job.zip, 12)}, ${text(job.contactPhone, 20)}, ${text(job.truckMake, 80)}, ${text(job.truckModel, 80)},
             ${text(job.truckSerial, 80)}, ${text(job.truckSubId, 80)}, ${text(job.truckMast, 80)},
-            ${text(job.truckEngineMake, 80)}, ${text(job.truckEngineSize, 80)}, ${orderTypeOf(job.orderType)}, ${job.orderType === "pm" ? pmPlanOf(job.pmPlan) : null}, ${JSON.stringify(pmChecksOf(job.pmChecks))},
+            ${text(job.truckEngineMake, 80)}, ${text(job.truckEngineSize, 80)}, ${orderTypeOf(job.orderType)}, ${job.orderType === "pm" ? pmPlanOf(job.pmPlan) : null}, ${job.orderType === "pm" && job.pmAmount && job.pmAmount > 0 ? clampNumber(job.pmAmount, MAX_MONEY) : job.orderType === "pm" ? pmPrice(pmPlanOf(job.pmPlan)) : 0}, ${JSON.stringify(pmChecksOf(job.pmChecks))},
             ${text(job.assignedUserId, 80)}, ${text(job.assignedName, 80)}, ${lineCode(job.linkedBy)}
           )
         `;
@@ -1783,8 +1824,8 @@ export const restoreBackup = createServerFn({ method: "POST" })
         for (let index = 0; index < job.parts.length; index += 1) {
           const line = job.parts[index];
           await sql`
-            insert into part_lines (id, job_id, position, part_number, description, qty, price, added_by)
-            values (${line.id}, ${job.id}, ${index}, ${text(line.partNumber, 80)}, ${text(line.description, 200)}, ${clampNumber(line.qty, MAX_QTY)}, ${clampNumber(line.price, MAX_MONEY)}, ${lineCode(line.addedBy)})
+            insert into part_lines (id, job_id, position, part_number, description, qty, price, added_by, no_charge)
+            values (${line.id}, ${job.id}, ${index}, ${text(line.partNumber, 80)}, ${text(line.description, 200)}, ${clampNumber(line.qty, MAX_QTY)}, ${clampNumber(line.price, MAX_MONEY)}, ${lineCode(line.addedBy)}, ${line.noCharge === true})
           `;
         }
       }
@@ -2124,7 +2165,7 @@ async function applyDecisionPayload(shopId: string, payloadText: string): Promis
   if (kind === "notes") {
     const updated = await sql<{ id: string }>`
       update jobs set work_notes = ${text(payload.workNotes, 4000)}
-      where id = ${jobId} and shop_id = ${shopId} and status <> 'completed'
+      where id = ${jobId} and shop_id = ${shopId} and status in ('new', 'pending')
       returning id
     `;
     if (!updated[0]) throw new Error("That work order is closed. Dismiss this instead.");
@@ -2139,7 +2180,7 @@ async function applyDecisionPayload(shopId: string, payloadText: string): Promis
         added_by = case when ${code} <> '' then ${code} else l.added_by end
       from jobs j
       where l.id = ${recordId(line?.id, "Labor line")} and l.job_id = ${jobId}
-        and j.id = l.job_id and j.shop_id = ${shopId} and j.status <> 'completed'
+        and j.id = l.job_id and j.shop_id = ${shopId} and j.status in ('new', 'pending')
       returning l.id
     `;
     if (!updated[0]) throw new Error("That labor line is not on the shop yet.");
@@ -2149,7 +2190,7 @@ async function applyDecisionPayload(shopId: string, payloadText: string): Promis
     await sql`
       delete from labor_lines l using jobs j
       where l.id = ${recordId(payload.lineId, "Labor line")} and l.job_id = ${jobId}
-        and j.id = l.job_id and j.shop_id = ${shopId} and j.status <> 'completed'
+        and j.id = l.job_id and j.shop_id = ${shopId} and j.status in ('new', 'pending')
     `;
     return;
   }
@@ -2163,7 +2204,7 @@ async function applyDecisionPayload(shopId: string, payloadText: string): Promis
         added_by = case when ${code} <> '' then ${code} else p.added_by end
       from jobs j
       where p.id = ${recordId(line?.id, "Part line")} and p.job_id = ${jobId}
-        and j.id = p.job_id and j.shop_id = ${shopId} and j.status <> 'completed'
+        and j.id = p.job_id and j.shop_id = ${shopId} and j.status in ('new', 'pending')
       returning p.id
     `;
     if (!updated[0]) throw new Error("That part is not on the shop yet.");
@@ -2173,7 +2214,7 @@ async function applyDecisionPayload(shopId: string, payloadText: string): Promis
     await sql`
       delete from part_lines p using jobs j
       where p.id = ${recordId(payload.lineId, "Part line")} and p.job_id = ${jobId}
-        and j.id = p.job_id and j.shop_id = ${shopId} and j.status <> 'completed'
+        and j.id = p.job_id and j.shop_id = ${shopId} and j.status in ('new', 'pending')
     `;
     return;
   }

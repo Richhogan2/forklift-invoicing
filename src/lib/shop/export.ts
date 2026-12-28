@@ -10,9 +10,10 @@ import {
   round2,
   timeLabel,
   totals,
+  jobPmAmount,
 } from "@/lib/shop/money";
 import type { Company, Job, PartsOrder, ShopSettings } from "@/lib/shop/types";
-import { ORDER_TYPE_LABEL, PARTS_STATUS_LABEL, PAYMENT_DETAIL_LABEL, PAYMENT_TYPE_LABEL, PM_CHECK_OPTIONS, PM_LISTS, PM_PLANS, pmPrice } from "@/lib/shop/types";
+import { ORDER_TYPE_LABEL, PARTS_STATUS_LABEL, PAYMENT_DETAIL_LABEL, PAYMENT_TYPE_LABEL, PM_CHECK_OPTIONS, PM_LISTS, PM_PLANS } from "@/lib/shop/types";
 
 function cell(value: string | number): string {
   const raw = String(value ?? "").replace(/\r?\n/g, " ").trim();
@@ -72,7 +73,7 @@ function pmItemMarked(job: Job): boolean {
 }
 
 export function workOrderHasCharges(job: Job): boolean {
-  const pm = job.orderType === "pm" ? pmPrice(job.pmPlan) : 0;
+  const pm = jobPmAmount(job);
   return pm > 0 || pmItemMarked(job) || job.labor.some((line) => line.hours > 0) || job.parts.some((line) => line.qty > 0 && line.price > 0);
 }
 
@@ -153,7 +154,7 @@ function invoiceRows(job: Job): Array<Array<string | number>> {
     .join(" | ");
 
   const rows: Array<Array<string | number>> = [];
-  const pm = job.orderType === "pm" ? pmPrice(job.pmPlan) : 0;
+  const pm = jobPmAmount(job);
   if (pm > 0) {
     const plan = PM_PLANS.find((item) => item.id === job.pmPlan);
     rows.push([

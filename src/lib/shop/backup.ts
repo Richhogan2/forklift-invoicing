@@ -82,7 +82,7 @@ function code(value: unknown): string {
 }
 
 function jobStatus(value: unknown): JobStatus {
-  return value === "pending" || value === "completed" ? value : "new";
+  return value === "pending" || value === "completed" || value === "void" ? value : "new";
 }
 
 function poStatus(value: unknown): PoStatus {
@@ -110,6 +110,7 @@ function partLine(value: unknown): PartLine {
     qty: capped(row.qty, MAX_QTY),
     price: capped(row.price, MAX_MONEY),
     addedBy: code(row.addedBy),
+    noCharge: row.noCharge === true,
   };
 }
 
@@ -195,6 +196,7 @@ export function parseBackup(value: unknown): ShopBackup {
       truckEngineSize: str(row.truckEngineSize, 80),
       orderType: row.orderType === "pm" ? "pm" : "repair",
       pmPlan: row.orderType === "pm" && (row.pmPlan === "lpg" || row.pmPlan === "electric" || row.pmPlan === "pallet") ? row.pmPlan : null,
+      pmAmount: capped(row.pmAmount, MAX_MONEY),
       pmChecks: pmChecksOf(row.pmChecks),
       description: str(row.description, 2000),
       workNotes: str(row.workNotes, 4000),

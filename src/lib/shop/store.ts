@@ -12,6 +12,7 @@ import {
   createShop as createShopFn,
   addLogin as addLoginFn,
   deleteJob as deleteJobFn,
+  voidJob as voidJobFn,
   getBoard,
   joinShop as joinShopFn,
   readBackup as readBackupFn,
@@ -60,6 +61,7 @@ import type {
   PurchaseOrder,
   ShopSettings,
 } from "@/lib/shop/types";
+import { pmPrice } from "@/lib/shop/types";
 import { buildBackup, type BackupDecision, type ShopBackup } from "@/lib/shop/backup";
 import { personInitials, lineCode, setActivePrefix } from "@/lib/shop/prefix";
 import { addOp, readCache, readConflicts, readQueue, takeLocalNumber, writeCache, writeConflicts, writeQueue } from "@/lib/shop/offline-db";
@@ -130,7 +132,7 @@ type ShopState = {
   addLabor: (id: string) => void;
   addPart: (id: string) => void;
   updateLabor: (jobId: string, lineId: string, patch: Partial<Pick<LaborLine, "description" | "hours" | "rate">>) => void;
-  updatePart: (jobId: string, lineId: string, patch: Partial<Pick<PartLine, "partNumber" | "description" | "qty" | "price">>) => void;
+  updatePart: (jobId: string, lineId: string, patch: Partial<Pick<PartLine, "partNumber" | "description" | "qty" | "price" | "noCharge">>) => void;
   removeLabor: (jobId: string, lineId: string) => void;
   removePart: (jobId: string, lineId: string) => void;
   completeJob: (id: string, signature: string, signerName: string) => Promise<Job | null>;
@@ -138,6 +140,7 @@ type ShopState = {
   reopenJob: (id: string) => void;
   assignJob: (id: string, userId: string) => Promise<void>;
   deleteJob: (id: string) => void;
+  voidJob: (id: string) => void;
   createPurchaseOrder: (input: NewPoInput) => Promise<PurchaseOrder>;
   savePurchaseOrder: (po: PurchaseOrder) => Promise<void>;
   restoreBackup: (backup: ShopBackup) => Promise<void>;
@@ -177,6 +180,10 @@ const partBases = new Map<string, PartLine | null>();
 function editing(): boolean {
   const el = document.activeElement;
   return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
+}
+
+function closedJob(status: string): boolean {
+  return status === "completed" || status === "void";
 }
 
 function schedule(key: string, fn: () => Promise<void>) {
@@ -928,24 +935,44 @@ export const useShop = create<ShopState>((set, get) => ({
   },
 
   updateJob: (id, patch) => {
+    const { taxPercent, ...withoutTax } = patch;
+    const safe = get().role === "tech" ? withoutTax : patch;
+    const previous = get().jobs.find((item) => item.id === id);
+    if (!previous || closedJob(previous.status)) {
+      set({ error: previous ? "This work order is closed." : "That work order is not on this shop." });
+      return;
+    }
+    const apply = (job: Job): Job => {
+      const next = { ...job, ...safe };
+      if (safe.orderType !== undefined || safe.pmPlan !== undefined) {
+        const plan = next.orderType === "pm" ? next.pmPlan : null;
+        const changed = plan !== job.pmPlan || next.orderType !== job.orderType;
+        next.pmAmount = plan ? (changed || !(job.pmAmount && job.pmAmount > 0) ? pmPrice(plan) : job.pmAmount) : 0;
+      }
+      return next;
+    };
     if (isDemo()) {
-      const previous = get().jobs.find((item) => item.id === id);
-      if (!previous || previous.status === "completed") return;
-      set({ jobs: mapJob(get().jobs, id, (job) => ({ ...job, ...patch })), error: null });
+      set({ jobs: mapJob(get().jobs, id, apply), error: null });
       saveDemoFromState();
       return;
     }
-    const previous = get().jobs.find((item) => item.id === id);
-    if (!previous || previous.status === "completed") return;
-    const { workNotes, ...rest } = patch;
+    const { workNotes, ...rest } = safe;
     const restKeys = Object.entries(rest).filter(([, value]) => value !== undefined);
     const online = browserOnline();
-    const nextPatch = {
+    const nextPatch: JobPatch = {
       ...(workNotes !== undefined ? { workNotes } : {}),
       ...(online ? Object.fromEntries(restKeys) : {}),
     };
     set({
-      jobs: mapJob(get().jobs, id, (job) => ({ ...job, ...nextPatch })),
+      jobs: mapJob(get().jobs, id, (job) => {
+        const next = { ...job, ...nextPatch };
+        if (nextPatch.orderType !== undefined || nextPatch.pmPlan !== undefined) {
+          const plan = next.orderType === "pm" ? next.pmPlan : null;
+          const changed = plan !== job.pmPlan || next.orderType !== job.orderType;
+          next.pmAmount = plan ? (changed || !(job.pmAmount && job.pmAmount > 0) ? pmPrice(plan) : job.pmAmount) : 0;
+        }
+        return next;
+      }),
       error: restKeys.length > 0 && !online ? "That change needs a connection." : null,
     });
     if (workNotes !== undefined) {
@@ -963,8 +990,12 @@ export const useShop = create<ShopState>((set, get) => ({
     if (restKeys.length === 0 || !online) return;
     schedule(`job:${id}`, async () => {
       const job = useShop.getState().jobs.find((item) => item.id === id);
-      if (!job || job.status === "completed") return;
-      await saveJob({
+      if (!job || closedJob(job.status)) {
+        set({ error: "This work order is closed." });
+        return;
+      }
+      try {
+        await saveJob({
         data: {
           id: job.id,
           customerName: job.customerName,
@@ -990,20 +1021,24 @@ export const useShop = create<ShopState>((set, get) => ({
           taxPercent: job.taxPercent,
         },
       });
+      } catch (error) {
+        set({ error: message(error) });
+        if (!isOfflineError(error)) void get().refresh(true);
+      }
     });
   },
 
   setIntakeStatus: (id, status) => {
     if (isDemo()) {
       set({
-        jobs: mapJob(get().jobs, id, (job) => (job.startedAt || job.status === "completed" ? job : { ...job, status })),
+        jobs: mapJob(get().jobs, id, (job) => (job.startedAt || closedJob(job.status) ? job : { ...job, status })),
       });
       saveDemoFromState();
       return;
     }
     if (!needOnline()) return;
     set({
-      jobs: mapJob(get().jobs, id, (job) => (job.startedAt || job.status === "completed" ? job : { ...job, status })),
+      jobs: mapJob(get().jobs, id, (job) => (job.startedAt || closedJob(job.status) ? job : { ...job, status })),
     });
     void setIntakeStatusFn({ data: { id, status } }).catch((error) => {
       if (!isOfflineError(error)) void get().refresh(true);
@@ -1012,7 +1047,7 @@ export const useShop = create<ShopState>((set, get) => ({
 
   startJob: (id) => {
     const current = get().jobs.find((job) => job.id === id);
-    if (!current || current.startedAt || current.status === "completed") return;
+    if (!current || current.startedAt || closedJob(current.status)) return;
     const settings = get().settings;
     const lineId = crypto.randomUUID();
     set({
@@ -1033,7 +1068,7 @@ export const useShop = create<ShopState>((set, get) => ({
 
   addLabor: (id) => {
     const current = get().jobs.find((job) => job.id === id);
-    if (!current?.startedAt || current.status === "completed") return;
+    if (!current?.startedAt || closedJob(current.status)) return;
     const lineId = crypto.randomUUID();
     const rate = get().settings.laborRate;
     set({
@@ -1051,7 +1086,7 @@ export const useShop = create<ShopState>((set, get) => ({
 
   addPart: (id) => {
     const current = get().jobs.find((job) => job.id === id);
-    if (!current?.startedAt || current.status === "completed") return;
+    if (!current?.startedAt || closedJob(current.status)) return;
     const lineId = crypto.randomUUID();
     set({
       jobs: mapJob(get().jobs, id, (job) => ({
@@ -1071,12 +1106,13 @@ export const useShop = create<ShopState>((set, get) => ({
     if (!laborBases.has(lineId)) laborBases.set(lineId, previous ? { ...previous } : null);
     set({
       jobs: mapJob(get().jobs, jobId, (job) => {
-        if (!job.startedAt || job.status === "completed") return job;
+        if (!job.startedAt || closedJob(job.status)) return job;
         return {
           ...job,
           labor: job.labor.map((line) => {
             if (line.id !== lineId) return line;
             const next = { ...line, ...patch };
+            if (get().role === "tech") next.rate = line.rate;
             const claiming = !line.description.trim() && next.description.trim();
             return claiming ? { ...next, addedBy: actorCode(get()) } : next;
           }),
@@ -1103,12 +1139,12 @@ export const useShop = create<ShopState>((set, get) => ({
     if (!partBases.has(lineId)) partBases.set(lineId, previous ? { ...previous } : null);
     set({
       jobs: mapJob(get().jobs, jobId, (job) => {
-        if (!job.startedAt || job.status === "completed") return job;
+        if (!job.startedAt || closedJob(job.status)) return job;
         return {
           ...job,
           parts: job.parts.map((line) => {
             if (line.id !== lineId) return line;
-            const next = { ...line, ...patch, ...(get().role === "tech" ? { price: line.price } : {}) };
+            const next = { ...line, ...patch, ...(get().role === "tech" ? { price: line.price, noCharge: line.noCharge } : {}) };
             const blank = !line.partNumber.trim() && !line.description.trim();
             const claiming = blank && (next.partNumber.trim() || next.description.trim());
             return claiming ? { ...next, addedBy: actorCode(get()) } : next;
@@ -1170,7 +1206,7 @@ export const useShop = create<ShopState>((set, get) => ({
   completeJob: async (id, signature, signerName) => {
     await flushPending();
     const current = get().jobs.find((job) => job.id === id);
-    if (!current?.startedAt || current.status === "completed" || current.signature) return null;
+    if (!current?.startedAt || closedJob(current.status) || current.signature) return null;
     const now = new Date().toISOString();
     const needsPrice = unpricedPartCount(current.parts) > 0;
     const saved: Job = {
@@ -1200,7 +1236,7 @@ export const useShop = create<ShopState>((set, get) => ({
     if (get().role === "tech") return;
     if (isDemo()) {
       const current = get().jobs.find((job) => job.id === id);
-      if (!current || current.status === "completed") return;
+      if (!current || closedJob(current.status)) return;
       if (!current.signature || !current.signerName.trim()) {
         set({ error: "The customer has not signed yet." });
         return;
@@ -1219,7 +1255,7 @@ export const useShop = create<ShopState>((set, get) => ({
     }
     if (!needOnline()) return;
     const current = get().jobs.find((job) => job.id === id);
-    if (!current || current.status === "completed") return;
+    if (!current || closedJob(current.status)) return;
     if (!current.signature || !current.signerName.trim()) {
       set({ error: "The customer has not signed yet." });
       return;
@@ -1283,14 +1319,40 @@ export const useShop = create<ShopState>((set, get) => ({
   },
 
   deleteJob: (id) => {
+    const current = get().jobs.find((job) => job.id === id);
+    if (!current) return;
+    if (closedJob(current.status)) {
+      set({ error: "A closed invoice stays on the record. Void it instead." });
+      return;
+    }
     if (isDemo()) {
-      set({ jobs: get().jobs.filter((job) => job.id !== id) });
+      set({ jobs: get().jobs.filter((job) => job.id !== id), error: null });
       saveDemoFromState();
       return;
     }
     if (!needOnline()) return;
-    set({ jobs: get().jobs.filter((job) => job.id !== id) });
+    set({ jobs: get().jobs.filter((job) => job.id !== id), error: null });
     void deleteJobFn({ data: id }).catch((error) => {
+      set({ error: message(error) });
+      if (!isOfflineError(error)) void get().refresh(true);
+    });
+  },
+
+  voidJob: (id) => {
+    const current = get().jobs.find((job) => job.id === id);
+    if (!current || current.status !== "completed") {
+      set({ error: "Only a closed invoice can be voided." });
+      return;
+    }
+    if (get().role === "tech") return;
+    set({ jobs: mapJob(get().jobs, id, (job) => ({ ...job, status: "void" })), error: null });
+    if (isDemo()) {
+      saveDemoFromState();
+      return;
+    }
+    if (!needOnline()) return;
+    void voidJobFn({ data: id }).catch((error) => {
+      set({ error: message(error) });
       if (!isOfflineError(error)) void get().refresh(true);
     });
   },

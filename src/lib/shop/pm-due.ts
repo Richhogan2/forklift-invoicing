@@ -69,7 +69,7 @@ export function pmDueList(jobs: Job[], now = Date.now()): PmDueRow[] {
   for (const [key, list] of groups) {
     const latest = [...list].sort((a, b) => when(b) - when(a))[0];
     if (!latest) continue;
-    const open = latest.status !== "completed";
+    const open = latest.status === "new" || latest.status === "pending";
     const days = Math.max(0, Math.floor((now - when(latest)) / DAY));
     rows.push({
       key,

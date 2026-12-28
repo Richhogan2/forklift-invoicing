@@ -64,6 +64,7 @@ export function hoursBoard(jobs: Job[], partsOrders: PartsOrder[], purchaseOrder
       const bars = days.map((day) => ({ ...day, hours: 0 }));
       let total = 0;
       for (const job of jobs) {
+        if (job.status === "void") continue;
         for (const line of job.labor) {
           if (lineCode(line.addedBy) !== code || !line.description.trim() || line.hours <= 0) continue;
           const stamp = line.addedAt || job.startedAt || job.createdAt;
@@ -128,6 +129,7 @@ export function hoursOnDay(jobs: Job[], members: Person[], day: string): TechDay
       const code = lineCode(member.shortCode);
       const lines: DayLine[] = [];
       for (const job of jobs) {
+        if (job.status === "void") continue;
         for (const line of job.labor) {
           if (lineCode(line.addedBy) !== code || !line.description.trim() || line.hours <= 0) continue;
           const stamp = line.addedAt || job.startedAt || job.createdAt;

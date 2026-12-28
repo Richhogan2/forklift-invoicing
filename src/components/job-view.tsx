@@ -11,7 +11,7 @@ import { techCanSeeJob } from "@/lib/shop/assign";
 import { invoicePlainText } from "@/lib/shop/export";
 import { invoiceLabel, jobPmAmount, laborAmount, money, partAmount, timeLabel, totals } from "@/lib/shop/money";
 import { lineCode } from "@/lib/shop/prefix";
-import { workOrderQbHash, workOrderQbNotice } from "@/lib/shop/qb-status";
+import { voidConfirmText, workOrderQbHash, workOrderQbNotice } from "@/lib/shop/qb-status";
 import { useShop } from "@/lib/shop/store";
 import { HOME_TABS, ORDER_TYPE_LABEL, STATUS_LABEL, PM_CHECK_OPTIONS, PM_LISTS, PM_PLANS, type HomeTab, type PmCheck, type PmCheckStatus, type PmPlan } from "@/lib/shop/types";
 
@@ -617,7 +617,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
           className="w-full text-danger"
           onClick={() => {
             if (job.status === "completed") {
-              if (!window.confirm("Void this invoice? It stays on the record.")) return;
+              if (!window.confirm(voidConfirmText(Boolean(job.qbSentAt)))) return;
               voidJob(job.id);
               return;
             }

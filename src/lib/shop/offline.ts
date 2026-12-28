@@ -296,8 +296,12 @@ export function decisionView(op: QueuedOp, job: Job | undefined, message: string
   if (op.kind === "part-save" || op.kind === "part-remove") {
     const shopLine = job?.parts.find((line) => line.id === op.lineId);
     const phoneLine = op.kind === "part-save" ? op.line : op.base;
-    const lineText = (line: PartLine | null | undefined) =>
-      line ? clip(`${line.partNumber} ${line.description} · ${line.qty} × $${moneyBit(line.price)}${line.addedBy ? ` · ${line.addedBy}` : ""}`.trim()) : "Not on the shop";
+    const lineText = (line: PartLine | null | undefined) => {
+      if (!line) return "Not on the shop";
+      const who = line.addedBy ? ` · ${line.addedBy}` : "";
+      if (line.noCharge) return clip(`${line.partNumber} ${line.description} · ${line.qty} · No charge${who}`.trim());
+      return clip(`${line.partNumber} ${line.description} · ${line.qty} × $${moneyBit(line.price)}${who}`.trim());
+    };
     return {
       ...base,
       place: "Parts",

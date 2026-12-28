@@ -261,6 +261,16 @@ test("a notes conflict tells the owner both copies", () => {
   assert.equal(view.allowPhone, true);
 });
 
+test("a no-charge part conflict shows that it is not billed", () => {
+  const phone = part({ partNumber: "SEAL", description: "Warranty seal", qty: 1, price: 48, noCharge: true });
+  const op: QueuedOp = { id: "p", kind: "part-save", jobId: "job-1", lineId: "part-1", line: phone, base: part({ price: 48 }) };
+  const view = decisionView(op, job({ parts: [part({ partNumber: "SEAL", description: "Warranty seal", price: 48 })] }), "That part changed on another phone.", true);
+  assert.match(view.phoneText, /No charge/);
+  assert.doesNotMatch(view.phoneText, /\$48\.00/);
+  const payload = JSON.parse(view.payload) as { line: { noCharge?: boolean } };
+  assert.equal(payload.line.noCharge, true);
+});
+
 test("initials come from the person's name", () => {
   assert.equal(personInitials("Richard Hogan"), "RH");
   assert.equal(personInitials("Pat"), "PA");

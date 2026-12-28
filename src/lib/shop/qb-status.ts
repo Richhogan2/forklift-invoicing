@@ -2,6 +2,8 @@ import { partsOrderHasCharges, workOrderHasCharges } from "@/lib/shop/export";
 import { round2 } from "@/lib/shop/money";
 import type { Job, PartsOrder } from "@/lib/shop/types";
 
+export { voidConfirmText } from "@/lib/shop/decision-apply";
+
 export type QbNotice = "none" | "not-sent" | "sent" | "changed";
 
 function fingerprint(value: unknown): string {
@@ -45,7 +47,8 @@ export function workOrderQbHash(job: Job): string {
       partNumber: line.partNumber.trim(),
       description: line.description.trim(),
       qty: round2(line.qty),
-      price: round2(line.price),
+      price: line.noCharge ? 0 : round2(line.price),
+      noCharge: line.noCharge === true,
     })),
   });
 }

@@ -4,6 +4,7 @@ import { claimFirstOwner, createCredentialUser, setCredentialPassword } from "@/
 import { getSql, withTransaction } from "@/lib/db";
 import { buildBackup, parseBackup, type BackupDecision, type ShopBackup } from "@/lib/shop/backup";
 import { parseRole, removeAccessError, roleChangeError } from "@/lib/shop/access";
+import { laborRateAfterDecision, partMoneyAfterDecision } from "@/lib/shop/decision-apply";
 import { canAttachLine, unchangedWriteConflict, type WriteResult } from "@/lib/shop/line-guard";
 import { duplicateOrderNumber, insertPartsOrder } from "@/lib/shop/parts-order-write";
 import { namePrefix, nextShortCode, personInitials, lineCode } from "@/lib/shop/prefix";
@@ -2152,7 +2153,21 @@ export const dismissDecision = createServerFn({ method: "POST" })
     `;
   });
 
-async function applyDecisionPayload(shopId: string, payloadText: string): Promise<void> {
+async function changeCameFromTech(shopId: string, userId: string): Promise<boolean> {
+  if (!userId) return false;
+  const sql = await getSql();
+  const rows = await sql<{ role: string }>`
+    select role from shop_members where shop_id = ${shopId} and user_id = ${userId}
+  `;
+  if (!rows[0]) return false;
+  return roleOf(rows[0].role) === "tech";
+}
+
+function chargedFlag(value: unknown): boolean {
+  return value === true || value === 1 || value === "t" || value === "true";
+}
+
+async function applyDecisionPayload(shopId: string, payloadText: string, fromTech: boolean): Promise<void> {
   let payload: Record<string, unknown>;
   try {
     payload = JSON.parse(payloadText) as Record<string, unknown>;
@@ -2173,13 +2188,21 @@ async function applyDecisionPayload(shopId: string, payloadText: string): Promis
   }
   if (kind === "labor-save") {
     const line = payload.line as { id?: string; description?: string; hours?: number; rate?: number; addedBy?: string };
+    const lineId = recordId(line?.id, "Labor line");
     const code = lineCode(line?.addedBy);
+    const current = await sql<{ rate: number }>`
+      select l.rate from labor_lines l
+      join jobs j on j.id = l.job_id
+      where l.id = ${lineId} and l.job_id = ${jobId} and j.shop_id = ${shopId} and j.status in ('new', 'pending')
+    `;
+    if (!current[0]) throw new Error("That labor line is not on the shop yet.");
+    const rate = laborRateAfterDecision(Number(current[0].rate), rateField(line?.rate), fromTech);
     const updated = await sql<{ id: string }>`
       update labor_lines l set
-        description = ${text(line?.description, MAX_NOTE)}, hours = ${hoursField(line?.hours)}, rate = ${rateField(line?.rate)},
+        description = ${text(line?.description, MAX_NOTE)}, hours = ${hoursField(line?.hours)}, rate = ${rate},
         added_by = case when ${code} <> '' then ${code} else l.added_by end
       from jobs j
-      where l.id = ${recordId(line?.id, "Labor line")} and l.job_id = ${jobId}
+      where l.id = ${lineId} and l.job_id = ${jobId}
         and j.id = l.job_id and j.shop_id = ${shopId} and j.status in ('new', 'pending')
       returning l.id
     `;
@@ -2195,15 +2218,27 @@ async function applyDecisionPayload(shopId: string, payloadText: string): Promis
     return;
   }
   if (kind === "part-save") {
-    const line = payload.line as { id?: string; partNumber?: string; description?: string; qty?: number; price?: number; addedBy?: string };
+    const line = payload.line as { id?: string; partNumber?: string; description?: string; qty?: number; price?: number; addedBy?: string; noCharge?: boolean };
+    const lineId = recordId(line?.id, "Part line");
     const code = lineCode(line?.addedBy);
+    const current = await sql<{ price: number; no_charge: unknown }>`
+      select p.price, p.no_charge from part_lines p
+      join jobs j on j.id = p.job_id
+      where p.id = ${lineId} and p.job_id = ${jobId} and j.shop_id = ${shopId} and j.status in ('new', 'pending')
+    `;
+    if (!current[0]) throw new Error("That part is not on the shop yet.");
+    const money = partMoneyAfterDecision(
+      { price: Number(current[0].price), noCharge: chargedFlag(current[0].no_charge) },
+      { price: clampNumber(line?.price, MAX_MONEY), noCharge: line?.noCharge === true },
+      fromTech,
+    );
     const updated = await sql<{ id: string }>`
       update part_lines p set
         part_number = ${text(line?.partNumber, 80)}, description = ${text(line?.description, 200)},
-        qty = ${clampNumber(line?.qty, MAX_QTY)}, price = ${clampNumber(line?.price, MAX_MONEY)},
+        qty = ${clampNumber(line?.qty, MAX_QTY)}, price = ${money.price}, no_charge = ${money.noCharge},
         added_by = case when ${code} <> '' then ${code} else p.added_by end
       from jobs j
-      where p.id = ${recordId(line?.id, "Part line")} and p.job_id = ${jobId}
+      where p.id = ${lineId} and p.job_id = ${jobId}
         and j.id = p.job_id and j.shop_id = ${shopId} and j.status in ('new', 'pending')
       returning p.id
     `;
@@ -2231,7 +2266,7 @@ export const resolveDecision = createServerFn({ method: "POST" })
     const shopId = await requireOwner(context.userId);
     const sql = await getSql();
     const rows = await sql<Record<string, unknown>>`
-      select id, payload, allow_phone, status from shop_decisions where id = ${data.id} and shop_id = ${shopId}
+      select id, user_id, payload, allow_phone, status from shop_decisions where id = ${data.id} and shop_id = ${shopId}
     `;
     const row = rows[0];
     if (!row) throw new Error("That decision is no longer open.");
@@ -2239,7 +2274,7 @@ export const resolveDecision = createServerFn({ method: "POST" })
     const allow = row.allow_phone === true || row.allow_phone === 1 || row.allow_phone === "t" || row.allow_phone === "true";
     if (data.choice === "phone") {
       if (!allow) throw new Error("That one can't be overwritten. Dismiss it.");
-      await applyDecisionPayload(shopId, String(row.payload ?? ""));
+      await applyDecisionPayload(shopId, String(row.payload ?? ""), await changeCameFromTech(shopId, String(row.user_id ?? "")));
     }
     await sql`update shop_decisions set status = ${data.choice} where id = ${data.id} and shop_id = ${shopId} and status = 'open'`;
     return loadBoard(shopId, context.userId);

@@ -20,3 +20,16 @@ test("invoice totals round each line before adding", () => {
   assert.equal(bill.labor, labor.reduce((sum, line) => sum + laborAmount(line), 0));
   assert.equal(bill.parts, parts.reduce((sum, line) => sum + partAmount(line), 0));
 });
+
+test("a no-charge part is not billed", () => {
+  assert.equal(partAmount({ qty: 2, price: 40, noCharge: true }), 0);
+  const bill = totals({
+    labor: [],
+    parts: [{ id: "p", partNumber: "", description: "Seal", qty: 2, price: 40, addedBy: "", noCharge: true }],
+    taxPercent: 0,
+    orderType: "repair",
+    pmPlan: null,
+  });
+  assert.equal(bill.parts, 0);
+  assert.equal(bill.total, 0);
+});

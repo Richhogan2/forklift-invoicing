@@ -74,7 +74,7 @@ function pmItemMarked(job: Job): boolean {
 
 export function workOrderHasCharges(job: Job): boolean {
   const pm = jobPmAmount(job);
-  return pm > 0 || pmItemMarked(job) || job.labor.some((line) => line.hours > 0) || job.parts.some((line) => line.qty > 0 && line.price > 0);
+  return pm > 0 || pmItemMarked(job) || job.labor.some((line) => line.hours > 0) || job.parts.some((line) => !line.noCharge && line.qty > 0 && line.price > 0);
 }
 
 export function partsOrderHasCharges(order: PartsOrder): boolean {
@@ -213,7 +213,7 @@ function invoiceRows(job: Job): Array<Array<string | number>> {
     ]);
   }
   for (const line of job.parts) {
-    if (line.qty <= 0 || line.price <= 0) continue;
+    if (line.noCharge || line.qty <= 0 || line.price <= 0) continue;
     const description = [line.partNumber.trim(), line.description.trim()].filter(Boolean).join(" - ");
     rows.push([
       invoiceLabel(job.number, job.creatorInitials),
@@ -409,7 +409,9 @@ export function invoicePlainText(job: Job, settings: ShopSettings): string {
     for (const line of job.parts) {
       if (!line.description.trim() && !line.partNumber.trim() && line.qty <= 0) continue;
       const name = [line.partNumber.trim(), line.description.trim()].filter(Boolean).join(" ");
-      lines.push(`${name || "Part"} — ${line.qty} × ${money(line.price)} — ${money(partAmount(line))}${line.addedBy ? ` (${line.addedBy})` : ""}`);
+      const who = line.addedBy ? ` (${line.addedBy})` : "";
+      if (line.noCharge) lines.push(`${name || "Part"} — ${line.qty} — No charge${who}`);
+      else lines.push(`${name || "Part"} — ${line.qty} × ${money(line.price)} — ${money(partAmount(line))}${who}`);
     }
   }
   lines.push(

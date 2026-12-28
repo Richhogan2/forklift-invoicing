@@ -19,7 +19,8 @@ export function laborAmount(line: Pick<LaborLine, "hours" | "rate">): number {
   return round2(line.hours * line.rate);
 }
 
-export function partAmount(line: Pick<PartLine, "qty" | "price">): number {
+export function partAmount(line: Pick<PartLine, "qty" | "price"> & { noCharge?: boolean }): number {
+  if (line.noCharge) return 0;
   return round2(line.qty * line.price);
 }
 

@@ -267,22 +267,37 @@ export function DispatchDesk() {
           ) : null}
           <h3 className="pt-2 text-sm font-medium text-ink">Truck</h3>
           {linkedTrucks.length > 0 ? (
-            <div className="grid gap-2">
-              <p className="text-sm text-muted">
-                Tap a saved truck, or type a different one below. The new truck stays on this company.
-              </p>
-              {linkedTrucks.map((truck) => (
-                <button
-                  key={`${truck.make}|${truck.model}|${truck.serial}`}
-                  type="button"
-                  className="min-h-11 rounded-sm border border-line bg-surface px-3 text-left text-sm text-ink"
-                  onClick={() => applyTruck(truck)}
-                >
-                  {[truck.make, truck.model].filter(Boolean).join(" ") || "Truck"}
-                  {truck.serial ? ` · ${truck.serial}` : ""}
-                </button>
-              ))}
-            </div>
+            <Field label="Choose Existing Lift Truck">
+              <select
+                value={(() => {
+                  const index = linkedTrucks.findIndex(
+                    (truck) =>
+                      truck.make === details.truckMake &&
+                      truck.model === details.truckModel &&
+                      truck.serial === details.truckSerial &&
+                      truck.subId === details.truckSubId &&
+                      truck.mast === details.truckMast &&
+                      truck.engineMake === details.truckEngineMake &&
+                      truck.engineSize === details.truckEngineSize,
+                  );
+                  return index < 0 ? "" : String(index);
+                })()}
+                onChange={(event) => {
+                  if (event.target.value === "") return;
+                  const truck = linkedTrucks[Number(event.target.value)];
+                  if (truck) applyTruck(truck);
+                }}
+                className="min-h-11 w-full rounded-sm border border-line bg-surface px-3 text-base text-ink"
+              >
+                <option value="">Choose Existing Lift Truck</option>
+                {linkedTrucks.map((truck, index) => (
+                  <option key={`${truck.make}|${truck.model}|${truck.serial}|${index}`} value={index}>
+                    {[truck.make, truck.model].filter(Boolean).join(" ") || "Lift truck"}
+                    {truck.serial ? ` · ${truck.serial}` : ""}
+                  </option>
+                ))}
+              </select>
+            </Field>
           ) : null}
           <Field label="Truck make">
             <TextInput

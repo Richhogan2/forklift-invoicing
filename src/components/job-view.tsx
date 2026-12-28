@@ -86,7 +86,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
     setSignError("");
     const saved = await completeJob(current.id, signature, signerName);
     if (!saved) setSignError("Could not save the signature.");
-    else setCustomerView(false);
+    else void navigate({ to: "/", search: { tab: null, order: null } });
   }
 
   return (

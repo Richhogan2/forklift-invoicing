@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { Button, Field, NumberField, TextInput } from "@/components/ui";
+import { StateSelect } from "@/components/state-select";
 import { QbNoticeBanner } from "@/components/qb-notice";
 import { unpricedPartCount } from "@/lib/shop/books";
 import { companyCost, money, partsLabel, timeLabel } from "@/lib/shop/money";
@@ -218,9 +219,12 @@ export function FindPartsOrder({ orderId = null }: { orderId?: string | null }) 
             <Field label="Company street address">
               <TextInput value={draft.street} onChange={(event) => patch({ street: event.target.value })} />
             </Field>
+            <Field label="Company city">
+              <TextInput value={draft.city ?? ""} onChange={(event) => patch({ city: event.target.value })} />
+            </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Company state">
-                <TextInput value={draft.state} onChange={(event) => patch({ state: event.target.value })} />
+                <StateSelect value={draft.state} onChange={(state) => patch({ state })} />
               </Field>
               <Field label="Company zipcode">
                 <TextInput
@@ -231,10 +235,10 @@ export function FindPartsOrder({ orderId = null }: { orderId?: string | null }) 
               </Field>
             </div>
             <h3 className="pt-2 text-sm font-medium text-ink">Personnel</h3>
-            <Field label="Contact personnel name">
+            <Field label="Approval personnel name">
               <TextInput value={draft.contactName} onChange={(event) => patch({ contactName: event.target.value })} />
             </Field>
-            <Field label="Contact personnel phone number">
+            <Field label="Approval personnel phone number">
               <TextInput
                 value={draft.contactPhone}
                 inputMode="tel"
@@ -380,7 +384,7 @@ export function FindPartsOrder({ orderId = null }: { orderId?: string | null }) 
       <Field label="Company name">
         <TextInput value={company} onChange={(event) => setCompany(event.target.value)} placeholder="Type a company name" />
       </Field>
-      <Field label="Contact personnel name">
+      <Field label="Approval personnel name">
         <TextInput value={person} onChange={(event) => setPerson(event.target.value)} placeholder="Type a name" />
       </Field>
       <Field label="Phone number">

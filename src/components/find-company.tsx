@@ -71,9 +71,9 @@ export function FindCompany() {
             <Detail label="Company email" value={details.email} />
             <Detail label="Address" value={details.address} />
           </dl>
-          <h3 className="mt-5 text-sm font-medium text-ink">Contact personnel</h3>
+          <h3 className="mt-5 text-sm font-medium text-ink">Approval personnel</h3>
           {details.contacts.length === 0 ? (
-            <p className="mt-1 text-sm text-muted">No contact personnel saved for this company.</p>
+            <p className="mt-1 text-sm text-muted">No approval personnel saved for this company.</p>
           ) : (
             <ul className="mt-2 grid gap-2">
               {details.contacts.map((contact) => (

@@ -52,6 +52,7 @@ async function database() {
       phone text not null default '',
       email text not null default '',
       street text not null default '',
+      city text not null default '',
       state text not null default '',
       zip text not null default '',
       contact_name text not null default '',

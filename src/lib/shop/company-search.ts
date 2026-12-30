@@ -179,6 +179,7 @@ export function companyDetails(company: CompanyListItem): {
   const phone = saved?.phone.trim() || firstFilled([...jobs.map((job) => job.phone), ...partsOrders.map((order) => order.phone)]);
   const email = saved?.email.trim() || firstFilled([...jobs.map((job) => job.email), ...partsOrders.map((order) => order.email)]);
   const street = saved?.street.trim() || firstFilled([...jobs.map((job) => job.street), ...partsOrders.map((order) => order.street)]);
+  const city = saved?.city?.trim() || firstFilled([...jobs.map((job) => job.city ?? ""), ...partsOrders.map((order) => order.city ?? "")]);
   const state = saved?.state.trim() || firstFilled([...jobs.map((job) => job.state), ...partsOrders.map((order) => order.state)]);
   const zip = saved?.zip.trim() || firstFilled([...jobs.map((job) => job.zip), ...partsOrders.map((order) => order.zip)]);
   const contacts: CompanyContact[] = [];
@@ -198,7 +199,7 @@ export function companyDetails(company: CompanyListItem): {
   return {
     phone,
     email,
-    address: [street, state, zip].filter(Boolean).join(", "),
+    address: [street, city, state, zip].filter(Boolean).join(", "),
     contacts,
     jobs,
     partsOrders,

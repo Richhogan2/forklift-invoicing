@@ -186,6 +186,7 @@ export type Job = {
   phone: string;
   email: string;
   street: string;
+  city?: string;
   state: string;
   zip: string;
   contactPhone: string;
@@ -237,6 +238,7 @@ export type NewJobInput = {
   phone: string;
   email: string;
   street: string;
+  city?: string;
   state: string;
   zip: string;
   contactPhone: string;
@@ -260,6 +262,7 @@ export type Company = {
   phone: string;
   email: string;
   street: string;
+  city?: string;
   state: string;
   zip: string;
   contactName: string;
@@ -432,6 +435,7 @@ export type PartsOrder = {
   phone: string;
   email: string;
   street: string;
+  city?: string;
   state: string;
   zip: string;
   contactName: string;

@@ -5,6 +5,7 @@ import { ShopHeader } from "@/components/shop-header";
 import { SignaturePad } from "@/components/signature-pad";
 import { SyncStatus } from "@/components/sync-status";
 import { Button, Field, NumberField, TextArea, TextInput } from "@/components/ui";
+import { StateSelect } from "@/components/state-select";
 import { QbNoticeBanner } from "@/components/qb-notice";
 import { unpricedPartCount } from "@/lib/shop/books";
 import { techCanSeeJob } from "@/lib/shop/assign";
@@ -235,18 +236,21 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
               <Field label="Company street address">
                 <TextInput value={job.street} onChange={(event) => updateJob(job.id, { street: event.target.value })} />
               </Field>
+              <Field label="Company city">
+                <TextInput value={job.city ?? ""} onChange={(event) => updateJob(job.id, { city: event.target.value })} />
+              </Field>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Company state">
-                  <TextInput value={job.state} onChange={(event) => updateJob(job.id, { state: event.target.value })} />
+                  <StateSelect value={job.state} onChange={(state) => updateJob(job.id, { state })} />
                 </Field>
                 <Field label="Company zipcode">
                   <TextInput value={job.zip} inputMode="numeric" onChange={(event) => updateJob(job.id, { zip: event.target.value })} />
                 </Field>
               </div>
-              <Field label="Contact personnel name">
+              <Field label="Approval personnel name">
                 <TextInput value={job.customerName} onChange={(event) => updateJob(job.id, { customerName: event.target.value })} />
               </Field>
-              <Field label="Contact personnel phone number">
+              <Field label="Approval personnel phone number">
                 <TextInput value={job.contactPhone} inputMode="tel" onChange={(event) => updateJob(job.id, { contactPhone: event.target.value })} />
               </Field>
               <Field label="Truck make">
@@ -285,8 +289,8 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
               {job.company.trim() ? <p className="text-base font-medium text-ink">{job.company}</p> : null}
               <p className="text-muted">{job.phone}</p>
               <p className="text-muted">{job.email}</p>
-              {[job.street, job.state, job.zip].some((part) => part.trim()) ? (
-                <p className="text-muted">{[job.street, job.state, job.zip].filter((part) => part.trim()).join(", ")}</p>
+              {[job.street, job.city, job.state, job.zip].some((part) => (part ?? "").trim()) ? (
+                <p className="text-muted">{[job.street, job.city, job.state, job.zip].filter((part) => (part ?? "").trim()).join(", ")}</p>
               ) : null}
               <p className="mt-3 text-base font-medium text-ink">{job.customerName}</p>
               {job.contactPhone.trim() ? <p className="text-muted">{job.contactPhone}</p> : null}

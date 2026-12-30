@@ -58,8 +58,8 @@ function truckMemo(truck: {
     .join(", ");
 }
 
-function addressMemo(street: string, state: string, zip: string): string {
-  return [street.trim(), [state.trim(), zip.trim()].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+function addressMemo(street: string, city: string, state: string, zip: string): string {
+  return [street.trim(), city.trim(), [state.trim(), zip.trim()].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 }
 
 function dueDate(iso: string, days: number): string {
@@ -91,14 +91,14 @@ function partsInvoiceRows(order: PartsOrder): Array<Array<string | number>> {
   const net = order.paymentDetail === "net30";
   const terms = net ? "Net 30" : "Due on receipt";
   const truck = truckMemo(order);
-  const address = addressMemo(order.street, order.state, order.zip);
+  const address = addressMemo(order.street, order.city ?? "", order.state, order.zip);
   const memo = [
     `Ref: ${partsLabel(order.number)}`,
     "Parts only",
     "Open invoice",
-    order.contactName.trim() ? `Contact: ${order.contactName.trim()}` : "",
+    order.contactName.trim() ? `Approval: ${order.contactName.trim()}` : "",
     order.phone.trim() ? `Phone: ${order.phone.trim()}` : "",
-    order.contactPhone.trim() ? `Contact phone: ${order.contactPhone.trim()}` : "",
+    order.contactPhone.trim() ? `Approval phone: ${order.contactPhone.trim()}` : "",
     order.email.trim() ? `Email: ${order.email.trim()}` : "",
     address ? `Address: ${address}` : "",
     truck ? `Truck: ${truck}` : "",
@@ -134,15 +134,15 @@ function invoiceRows(job: Job): Array<Array<string | number>> {
   const invoiceDate = qbDate(job.completedAt ?? job.createdAt);
   const serviceDate = qbDate(job.createdAt);
   const who = job.company.trim() ? job.customerName.trim() : "";
-  const address = addressMemo(job.street ?? "", job.state ?? "", job.zip ?? "");
+  const address = addressMemo(job.street ?? "", job.city ?? "", job.state ?? "", job.zip ?? "");
   const truck = truckMemo(job);
   const memo = [
     `Ref: ${invoiceLabel(job.number, job.creatorInitials)}`,
     `Type: ${ORDER_TYPE_LABEL[job.orderType === "pm" ? "pm" : "repair"]}`,
     job.status === "completed" ? "Closed" : job.signerName.trim() ? "Signed, not closed" : "Open, not signed",
-    who ? `Contact: ${who}` : "",
+    who ? `Approval: ${who}` : "",
     job.phone ? `Phone: ${job.phone}` : "",
-    (job.contactPhone ?? "").trim() ? `Contact phone: ${job.contactPhone.trim()}` : "",
+    (job.contactPhone ?? "").trim() ? `Approval phone: ${job.contactPhone.trim()}` : "",
     job.email ? `Email: ${job.email}` : "",
     address ? `Address: ${address}` : "",
     truck ? `Truck: ${truck}` : "",
@@ -263,6 +263,7 @@ type CustomerFileRow = {
   phone: string;
   mobile: string;
   street: string;
+  city: string;
   state: string;
   zip: string;
   contact: string;
@@ -274,6 +275,7 @@ function fillCustomer(existing: CustomerFileRow, row: CustomerFileRow) {
   existing.phone ||= row.phone;
   existing.mobile ||= row.mobile;
   existing.street ||= row.street;
+  existing.city ||= row.city;
   existing.state ||= row.state;
   existing.zip ||= row.zip;
   existing.contact ||= row.contact;
@@ -291,6 +293,7 @@ export function customersCsv(jobs: Job[], companies: Company[] = [], partsOrders
       phone: job.phone.trim(),
       mobile: (job.contactPhone ?? "").trim(),
       street: (job.street ?? "").trim(),
+      city: (job.city ?? "").trim(),
       state: (job.state ?? "").trim(),
       zip: (job.zip ?? "").trim(),
       contact: job.company.trim() ? job.customerName.trim() : "",
@@ -306,6 +309,7 @@ export function customersCsv(jobs: Job[], companies: Company[] = [], partsOrders
       phone: company.phone.trim(),
       mobile: company.contactPhone.trim(),
       street: company.street.trim(),
+      city: (company.city ?? "").trim(),
       state: company.state.trim(),
       zip: company.zip.trim(),
       contact: company.contactName.trim(),
@@ -324,6 +328,7 @@ export function customersCsv(jobs: Job[], companies: Company[] = [], partsOrders
       phone: order.phone.trim(),
       mobile: order.contactPhone.trim(),
       street: order.street.trim(),
+      city: (order.city ?? "").trim(),
       state: order.state.trim(),
       zip: order.zip.trim(),
       contact: order.contactName.trim(),
@@ -343,10 +348,10 @@ export function customersCsv(jobs: Job[], companies: Company[] = [], partsOrders
       row.phone,
       row.mobile,
       row.street,
-      "",
+      row.city,
       row.state,
       row.zip,
-      row.contact ? `Contact: ${row.contact}` : "",
+      row.contact ? `Approval: ${row.contact}` : "",
     ]);
   }
   return csv(rows);
@@ -377,9 +382,9 @@ export function invoicePlainText(job: Job, settings: ShopSettings): string {
     job.company.trim(),
     job.customerName,
     job.phone,
-    job.contactPhone?.trim() ? `Contact phone ${job.contactPhone.trim()}` : "",
+    job.contactPhone?.trim() ? `Approval phone ${job.contactPhone.trim()}` : "",
     job.email,
-    [(job.street ?? "").trim(), (job.state ?? "").trim(), (job.zip ?? "").trim()].filter(Boolean).join(", "),
+    [(job.street ?? "").trim(), (job.city ?? "").trim(), (job.state ?? "").trim(), (job.zip ?? "").trim()].filter(Boolean).join(", "),
     "",
   ];
   const truckLines = [

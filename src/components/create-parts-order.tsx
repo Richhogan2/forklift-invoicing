@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { Button, Field, NumberField, TextInput } from "@/components/ui";
+import { StateSelect } from "@/components/state-select";
 import { CustomerSource, type CustomerPick, type TruckPick } from "@/components/customer-source";
 import { money, partsLabel, timeLabel } from "@/lib/shop/money";
 import { MarkupPrice } from "@/components/markup-price";
@@ -21,6 +22,7 @@ const EMPTY = {
   phone: "",
   email: "",
   street: "",
+  city: "",
   state: "",
   zip: "",
   contactName: "",
@@ -111,6 +113,7 @@ export function CreatePartsOrder() {
       phone: customer.phone,
       email: customer.email,
       street: customer.street,
+      city: customer.city,
       state: customer.state,
       zip: customer.zip,
       contactName: customer.contactName,
@@ -172,6 +175,7 @@ export function CreatePartsOrder() {
         phone: form.phone,
         email: form.email,
         street: form.street,
+        city: form.city,
         state: form.state,
         zip: form.zip,
         contactName: form.contactName,
@@ -250,14 +254,17 @@ export function CreatePartsOrder() {
               placeholder="Street address"
             />
           </Field>
+          <Field label="Company city">
+            <TextInput
+              value={form.city}
+              onChange={(event) => setField("city", event.target.value)}
+              autoComplete="address-level2"
+              placeholder="City"
+            />
+          </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Company state">
-              <TextInput
-                value={form.state}
-                onChange={(event) => setField("state", event.target.value)}
-                autoComplete="address-level1"
-                placeholder="State"
-              />
+              <StateSelect value={form.state} onChange={(state) => setField("state", state)} />
             </Field>
             <Field label="Company zipcode">
               <TextInput
@@ -270,21 +277,21 @@ export function CreatePartsOrder() {
             </Field>
           </div>
           <h3 className="pt-2 text-sm font-medium text-ink">Personnel</h3>
-          <Field label="Contact personnel name">
+          <Field label="Approval personnel name">
             <TextInput
               value={form.contactName}
               onChange={(event) => setField("contactName", event.target.value)}
               autoComplete="name"
-              placeholder="Contact name"
+              placeholder="Approval name"
             />
           </Field>
-          <Field label="Contact personnel phone number">
+          <Field label="Approval personnel phone number">
             <TextInput
               value={form.contactPhone}
               onChange={(event) => setField("contactPhone", event.target.value)}
               autoComplete="tel"
               inputMode="tel"
-              placeholder="Contact phone"
+              placeholder="Approval phone"
             />
           </Field>
           {linkedContacts.length > 1 ? (

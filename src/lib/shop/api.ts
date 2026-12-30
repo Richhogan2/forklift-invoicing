@@ -130,11 +130,12 @@ function inviteCode(): string {
 }
 
 async function ensureSchema(): Promise<void> {
-  const flag = globalThis as typeof globalThis & { __baySchema15?: Promise<void> };
-  flag.__baySchema15 ??= (async () => {
+  const flag = globalThis as typeof globalThis & { __baySchema16?: Promise<void> };
+  flag.__baySchema16 ??= (async () => {
     const sql = await getSql();
     await sql`alter table jobs add column if not exists signer_name text not null default ''`;
     await sql`alter table jobs add column if not exists street text not null default ''`;
+    await sql`alter table jobs add column if not exists city text not null default ''`;
     await sql`alter table jobs add column if not exists state text not null default ''`;
     await sql`alter table jobs add column if not exists zip text not null default ''`;
     await sql`alter table jobs add column if not exists contact_phone text not null default ''`;
@@ -152,6 +153,8 @@ async function ensureSchema(): Promise<void> {
     await sql`alter table shops add column if not exists samples_ready boolean not null default false`;
     await sql`alter table shops add column if not exists samples_version integer not null default 0`;
     await sql`alter table parts_orders add column if not exists order_status text not null default 'not_ordered'`;
+    await sql`alter table companies add column if not exists city text not null default ''`;
+    await sql`alter table parts_orders add column if not exists city text not null default ''`;
     await sql`alter table parts_orders add column if not exists truck_make text not null default ''`;
     await sql`alter table parts_orders add column if not exists truck_model text not null default ''`;
     await sql`alter table parts_orders add column if not exists truck_serial text not null default ''`;
@@ -370,7 +373,7 @@ async function loadBoard(shopId: string, userId: string): Promise<ShopBoard> {
     await sql`update shops set samples_ready = true, samples_version = 6 where id = ${shopId}`;
   }
   const jobRows = await sql<Record<string, unknown>>`
-    select id, number, customer_name, company, phone, email, street, state, zip, contact_phone,
+    select id, number, customer_name, company, phone, email, street, city, state, zip, contact_phone,
            truck_make, truck_model, truck_serial, truck_sub_id, truck_mast, truck_engine_make,
            truck_engine_size, work_order_type, pm_plan, pm_checks, pm_price, description, work_notes, status,
            created_at, started_at, completed_at, tax_percent, signature, signer_name, signed_at, qb_sent_at,
@@ -430,6 +433,7 @@ async function loadBoard(shopId: string, userId: string): Promise<ShopBoard> {
       phone: String(row.phone ?? ""),
       email: String(row.email ?? ""),
       street: String(row.street ?? ""),
+      city: String(row.city ?? ""),
       state: String(row.state ?? ""),
       zip: String(row.zip ?? ""),
       contactPhone: String(row.contact_phone ?? ""),
@@ -612,7 +616,7 @@ async function noteNumberChange(
 async function loadCompanies(shopId: string): Promise<Company[]> {
   const sql = await getSql();
   const rows = await sql<Record<string, unknown>>`
-    select id, name, phone, email, street, state, zip, contact_name, contact_phone, created_at
+    select id, name, phone, email, street, city, state, zip, contact_name, contact_phone, created_at
     from companies where shop_id = ${shopId} order by name
   `;
   return rows.map((row) => ({
@@ -621,6 +625,7 @@ async function loadCompanies(shopId: string): Promise<Company[]> {
     phone: String(row.phone ?? ""),
     email: String(row.email ?? ""),
     street: String(row.street ?? ""),
+    city: String(row.city ?? ""),
     state: String(row.state ?? ""),
     zip: String(row.zip ?? ""),
     contactName: String(row.contact_name ?? ""),
@@ -655,7 +660,7 @@ async function loadPartsOrders(shopId: string): Promise<PartsOrder[]> {
   const sql = await getSql();
   const logs = await logsFor(shopId, "parts");
   const rows = await sql<Record<string, unknown>>`
-    select id, number, company_name, phone, email, street, state, zip, contact_name, contact_phone,
+    select id, number, company_name, phone, email, street, city, state, zip, contact_name, contact_phone,
            truck_make, truck_model, truck_serial, truck_sub_id, truck_mast, truck_engine_make, truck_engine_size,
            part_description, part_number, part_price, payment_type, payment_detail, order_status, created_at,
            qb_sent_at, qb_sent_hash, paid_at, creator_initials
@@ -690,6 +695,7 @@ async function loadPartsOrders(shopId: string): Promise<PartsOrder[]> {
     phone: String(row.phone ?? ""),
     email: String(row.email ?? ""),
     street: String(row.street ?? ""),
+    city: String(row.city ?? ""),
     state: String(row.state ?? ""),
     zip: String(row.zip ?? ""),
     contactName: String(row.contact_name ?? ""),
@@ -728,9 +734,10 @@ async function loadPartsOrders(shopId: string): Promise<PartsOrder[]> {
 function jobDetails(input: Partial<NewJobInput> | null | undefined, strict = false) {
   return {
     street: text(input?.street, 160),
+    city: text(input?.city, 80),
     state: stateField(input?.state),
     zip: zipField(input?.zip, strict),
-    contactPhone: phoneField(input?.contactPhone, "contact phone number", false, strict),
+    contactPhone: phoneField(input?.contactPhone, "approval phone number", false, strict),
     truckMake: text(input?.truckMake, 80),
     truckModel: text(input?.truckModel, 80),
     truckSerial: text(input?.truckSerial, 80),
@@ -745,7 +752,7 @@ function readNewPartsOrder(input: NewPartsOrderInput): NewPartsOrderInput {
   const companyName = text(input?.companyName, 120);
   const email = emailField(input?.email, false);
   const phone = phoneField(input?.phone, "company phone number", false, true);
-  const contactPhone = phoneField(input?.contactPhone, "contact phone number", false, true);
+  const contactPhone = phoneField(input?.contactPhone, "approval phone number", false, true);
   if (!companyName) throw new Error("Enter the company name.");
   if (!Array.isArray(input?.lines) || input.lines.length === 0 || input.lines.length > 40) {
     throw new Error("Add a part.");
@@ -771,6 +778,7 @@ function readNewPartsOrder(input: NewPartsOrderInput): NewPartsOrderInput {
     phone,
     email,
     street: text(input?.street, 160),
+    city: text(input?.city, 80),
     state: stateField(input?.state),
     zip: zipField(input?.zip, true),
     contactName: text(input?.contactName, 120),
@@ -855,8 +863,8 @@ export const createJob = createServerFn({ method: "POST" })
     const phone = phoneField(input?.phone, "company phone number", true);
     const email = emailField(input?.email, true);
     const description = text(input?.description, 2000);
-    const contactPhone = phoneField(input?.contactPhone, "contact phone number", false);
-    if (!customerName) throw new Error("Enter the contact personnel name.");
+    const contactPhone = phoneField(input?.contactPhone, "approval phone number", false);
+    if (!customerName) throw new Error("Enter the approval personnel name.");
     if (!description) throw new Error("Enter what they called about.");
     const orderType = orderTypeOf(input?.orderType);
     return {
@@ -884,12 +892,12 @@ export const createJob = createServerFn({ method: "POST" })
       )
       insert into jobs (
         id, shop_id, number, customer_name, company, phone, email, description, status, tax_percent,
-        street, state, zip, contact_phone, truck_make, truck_model, truck_serial, truck_sub_id,
+        street, city, state, zip, contact_phone, truck_make, truck_model, truck_serial, truck_sub_id,
         truck_mast, truck_engine_make, truck_engine_size, work_order_type, pm_plan, pm_price, assigned_user_id, assigned_name
       )
       select ${id}, ${shopId}, bumped.next_number - 1, ${data.customerName}, ${data.company}, ${data.phone},
              ${data.email}, ${data.description}, ${data.status}, s.tax_percent,
-             ${data.street}, ${data.state}, ${data.zip}, ${data.contactPhone}, ${data.truckMake},
+             ${data.street}, ${data.city ?? ""}, ${data.state}, ${data.zip}, ${data.contactPhone}, ${data.truckMake},
              ${data.truckModel}, ${data.truckSerial}, ${data.truckSubId}, ${data.truckMast},
              ${data.truckEngineMake}, ${data.truckEngineSize}, ${data.orderType}, ${data.pmPlan},
              ${data.orderType === "pm" ? pmPrice(data.pmPlan) : 0},
@@ -903,6 +911,7 @@ export const createJob = createServerFn({ method: "POST" })
       phone: data.phone,
       email: data.email,
       street: data.street,
+      city: data.city ?? "",
       state: data.state,
       zip: data.zip,
       contactName: data.customerName,
@@ -920,13 +929,14 @@ export const createCompany = createServerFn({ method: "POST" })
     const name = text(input?.name, 120);
     const email = emailField(input?.email, false);
     const phone = phoneField(input?.phone, "company phone number", false, true);
-    const contactPhone = phoneField(input?.contactPhone, "contact phone number", false, true);
+    const contactPhone = phoneField(input?.contactPhone, "approval phone number", false, true);
     if (!name) throw new Error("Enter the company name.");
     return {
       name,
       phone,
       email,
       street: text(input?.street, 160),
+      city: text(input?.city, 80),
       state: stateField(input?.state),
       zip: zipField(input?.zip, true),
       contactName: text(input?.contactName, 120),
@@ -943,9 +953,9 @@ export const createCompany = createServerFn({ method: "POST" })
     if (existing[0]) throw new Error("That company is already saved.");
     const id = crypto.randomUUID();
     const rows = await sql<{ created_at: unknown }>`
-      insert into companies (id, shop_id, name, phone, email, street, state, zip, contact_name, contact_phone)
+      insert into companies (id, shop_id, name, phone, email, street, city, state, zip, contact_name, contact_phone)
       values (
-        ${id}, ${shopId}, ${data.name}, ${data.phone}, ${data.email}, ${data.street}, ${data.state},
+        ${id}, ${shopId}, ${data.name}, ${data.phone}, ${data.email}, ${data.street}, ${data.city ?? ""}, ${data.state},
         ${data.zip}, ${data.contactName}, ${data.contactPhone}
       )
       returning created_at
@@ -980,6 +990,7 @@ export const createPartsOrder = createServerFn({ method: "POST" })
       phone: data.phone,
       email: data.email,
       street: data.street,
+      city: data.city ?? "",
       state: data.state,
       zip: data.zip,
       contactName: data.contactName,
@@ -1009,7 +1020,7 @@ export const savePartsOrder = createServerFn({ method: "POST" })
       const updated = await sql<{ id: string }>`
         update parts_orders set
           company_name = ${data.companyName}, phone = ${data.phone}, email = ${data.email},
-          street = ${data.street}, state = ${data.state}, zip = ${data.zip},
+          street = ${data.street}, city = ${data.city ?? ""}, state = ${data.state}, zip = ${data.zip},
           contact_name = ${data.contactName}, contact_phone = ${data.contactPhone},
           truck_make = ${data.truckMake}, truck_model = ${data.truckModel}, truck_serial = ${data.truckSerial},
           truck_sub_id = ${data.truckSubId}, truck_mast = ${data.truckMast},
@@ -1045,6 +1056,7 @@ export const saveJob = createServerFn({ method: "POST" })
     workNotes: string;
     taxPercent: number;
     street: string;
+    city?: string;
     state: string;
     zip: string;
     contactPhone: string;
@@ -1061,7 +1073,7 @@ export const saveJob = createServerFn({ method: "POST" })
   }) => {
     const email = emailField(input?.email, false);
     const phone = phoneField(input?.phone, "company phone number", false);
-    const contactPhone = phoneField(input?.contactPhone, "contact phone number", false);
+    const contactPhone = phoneField(input?.contactPhone, "approval phone number", false);
     const orderType = orderTypeOf(input?.orderType);
     const pmPlan = orderType === "pm" ? pmPlanOf(input?.pmPlan) : null;
     return {
@@ -1097,7 +1109,7 @@ export const saveJob = createServerFn({ method: "POST" })
       update jobs set
         customer_name = ${data.customerName}, company = ${data.company}, phone = ${data.phone}, email = ${data.email},
         description = ${data.description}, tax_percent = case when ${keepTax} then tax_percent else ${data.taxPercent} end,
-        street = ${data.street}, state = ${data.state}, zip = ${data.zip}, contact_phone = ${data.contactPhone},
+        street = ${data.street}, city = ${data.city ?? ""}, state = ${data.state}, zip = ${data.zip}, contact_phone = ${data.contactPhone},
         truck_make = ${data.truckMake}, truck_model = ${data.truckModel}, truck_serial = ${data.truckSerial},
         truck_sub_id = ${data.truckSubId}, truck_mast = ${data.truckMast},
         truck_engine_make = ${data.truckEngineMake}, truck_engine_size = ${data.truckEngineSize},
@@ -1583,13 +1595,13 @@ export const saveOfflineJob = createServerFn({ method: "POST" })
         const inserted = await sql<{ number: unknown }>`
           insert into jobs (
             id, shop_id, number, creator_initials, customer_name, company, phone, email, description, status, tax_percent,
-            street, state, zip, contact_phone, truck_make, truck_model, truck_serial, truck_sub_id,
+            street, city, state, zip, contact_phone, truck_make, truck_model, truck_serial, truck_sub_id,
             truck_mast, truck_engine_make, truck_engine_size, work_order_type, pm_plan, pm_price, created_at,
             assigned_user_id, assigned_name
           )
           select ${id}, ${shopId}, ${number}, ${initials}, ${text(data.customerName, 120)}, ${text(data.company, 120)},
                  ${text(data.phone, 40)}, ${text(data.email, 160)}, ${text(data.description, 2000)}, ${data.status === "pending" ? "pending" : "new"},
-                 s.tax_percent, ${text(data.street, 160)}, ${text(data.state, 40)}, ${text(data.zip, 12)}, ${text(data.contactPhone, 20)},
+                 s.tax_percent, ${text(data.street, 160)}, ${text(data.city, 80)}, ${text(data.state, 40)}, ${text(data.zip, 12)}, ${text(data.contactPhone, 20)},
                  ${text(data.truckMake, 80)}, ${text(data.truckModel, 80)}, ${text(data.truckSerial, 80)}, ${text(data.truckSubId, 80)},
                  ${text(data.truckMast, 80)}, ${text(data.truckEngineMake, 80)}, ${text(data.truckEngineSize, 80)},
                  ${orderTypeOf(data.orderType)}, ${null}, ${0}, ${iso(data.createdAt) ?? new Date().toISOString()},
@@ -1608,6 +1620,7 @@ export const saveOfflineJob = createServerFn({ method: "POST" })
           phone: text(data.phone, 40),
           email: text(data.email, 160),
           street: text(data.street, 160),
+          city: text(data.city, 80),
           state: text(data.state, 40),
           zip: text(data.zip, 12),
           contactName: text(data.customerName, 120),
@@ -1805,14 +1818,14 @@ export const restoreBackup = createServerFn({ method: "POST" })
           insert into jobs (
             id, shop_id, number, creator_initials, customer_name, company, phone, email, description, work_notes, status,
             created_at, started_at, completed_at, tax_percent, signature, signer_name, signed_at, qb_sent_at,
-            qb_sent_hash, paid_at, street, state, zip, contact_phone, truck_make, truck_model, truck_serial, truck_sub_id,
+            qb_sent_hash, paid_at, street, city, state, zip, contact_phone, truck_make, truck_model, truck_serial, truck_sub_id,
             truck_mast, truck_engine_make, truck_engine_size, work_order_type, pm_plan, pm_price, pm_checks,
             assigned_user_id, assigned_name, linked_by
           ) values (
             ${job.id}, ${shopId}, ${job.number}, ${namePrefix(job.creatorInitials).slice(0, 4)}, ${text(job.customerName, 120)}, ${text(job.company, 120)},
             ${text(job.phone, 40)}, ${text(job.email, 160)}, ${text(job.description, 2000)}, ${text(job.workNotes, 4000)},
             ${job.status}, ${job.createdAt}, ${job.startedAt}, ${job.completedAt}, ${clampNumber(job.taxPercent, 100)},
-            ${job.signature}, ${text(job.signerName, 120)}, ${job.signedAt}, ${job.qbSentAt}, ${job.qbSentHash}, ${job.paidAt}, ${text(job.street, 160)}, ${text(job.state, 40)},
+            ${job.signature}, ${text(job.signerName, 120)}, ${job.signedAt}, ${job.qbSentAt}, ${job.qbSentHash}, ${job.paidAt}, ${text(job.street, 160)}, ${text(job.city, 80)}, ${text(job.state, 40)},
             ${text(job.zip, 12)}, ${text(job.contactPhone, 20)}, ${text(job.truckMake, 80)}, ${text(job.truckModel, 80)},
             ${text(job.truckSerial, 80)}, ${text(job.truckSubId, 80)}, ${text(job.truckMast, 80)},
             ${text(job.truckEngineMake, 80)}, ${text(job.truckEngineSize, 80)}, ${orderTypeOf(job.orderType)}, ${job.orderType === "pm" ? pmPlanOf(job.pmPlan) : null}, ${job.orderType === "pm" && job.pmAmount && job.pmAmount > 0 ? clampNumber(job.pmAmount, MAX_MONEY) : job.orderType === "pm" ? pmPrice(pmPlanOf(job.pmPlan)) : 0}, ${JSON.stringify(pmChecksOf(job.pmChecks))},
@@ -1846,10 +1859,10 @@ export const restoreBackup = createServerFn({ method: "POST" })
       }
       for (const company of data.companies) {
         await sql`
-          insert into companies (id, shop_id, name, phone, email, street, state, zip, contact_name, contact_phone, created_at)
+          insert into companies (id, shop_id, name, phone, email, street, city, state, zip, contact_name, contact_phone, created_at)
           values (
             ${company.id}, ${shopId}, ${text(company.name, 120)}, ${text(company.phone, 40)}, ${text(company.email, 160)},
-            ${text(company.street, 160)}, ${text(company.state, 40)}, ${text(company.zip, 12)},
+            ${text(company.street, 160)}, ${text(company.city, 80)}, ${text(company.state, 40)}, ${text(company.zip, 12)},
             ${text(company.contactName, 120)}, ${text(company.contactPhone, 40)}, ${company.createdAt}
           )
         `;
@@ -1858,13 +1871,13 @@ export const restoreBackup = createServerFn({ method: "POST" })
         const first = order.lines[0] ?? { id: `${order.id}-line`, partNumber: "", description: "Part", qty: 1, price: 0, cost: 0, markup: 0 };
         await sql`
           insert into parts_orders (
-            id, shop_id, number, company_name, phone, email, street, state, zip, contact_name, contact_phone,
+            id, shop_id, number, company_name, phone, email, street, city, state, zip, contact_name, contact_phone,
             truck_make, truck_model, truck_serial, truck_sub_id, truck_mast, truck_engine_make, truck_engine_size,
             part_description, part_number, part_price, payment_type, payment_detail, order_status, created_at,
             qb_sent_at, qb_sent_hash, paid_at, creator_initials
           ) values (
             ${order.id}, ${shopId}, ${order.number}, ${text(order.companyName, 120)}, ${text(order.phone, 40)},
-            ${text(order.email, 160)}, ${text(order.street, 160)}, ${text(order.state, 40)}, ${text(order.zip, 12)},
+            ${text(order.email, 160)}, ${text(order.street, 160)}, ${text(order.city, 80)}, ${text(order.state, 40)}, ${text(order.zip, 12)},
             ${text(order.contactName, 120)}, ${text(order.contactPhone, 40)}, ${text(order.truckMake, 80)},
             ${text(order.truckModel, 80)}, ${text(order.truckSerial, 80)}, ${text(order.truckSubId, 80)},
             ${text(order.truckMast, 80)}, ${text(order.truckEngineMake, 80)}, ${text(order.truckEngineSize, 80)},
@@ -2040,6 +2053,7 @@ async function rememberCompany(
     phone: string;
     email: string;
     street: string;
+    city?: string;
     state: string;
     zip: string;
     contactName: string;
@@ -2054,9 +2068,9 @@ async function rememberCompany(
   `;
   if (existing[0]) return;
   await sql`
-    insert into companies (id, shop_id, name, phone, email, street, state, zip, contact_name, contact_phone)
+    insert into companies (id, shop_id, name, phone, email, street, city, state, zip, contact_name, contact_phone)
     values (
-      ${crypto.randomUUID()}, ${shopId}, ${name}, ${company.phone}, ${company.email}, ${company.street},
+      ${crypto.randomUUID()}, ${shopId}, ${name}, ${company.phone}, ${company.email}, ${company.street}, ${company.city ?? ""},
       ${company.state}, ${company.zip}, ${company.contactName}, ${company.contactPhone}
     )
   `;

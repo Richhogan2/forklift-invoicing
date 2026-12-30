@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Button, Field, TextArea, TextInput } from "@/components/ui";
+import { StateSelect } from "@/components/state-select";
 import { CustomerSource, type CustomerPick, type TruckPick } from "@/components/customer-source";
 import { useShop } from "@/lib/shop/store";
 import { personInitials } from "@/lib/shop/prefix";
@@ -10,6 +11,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const EMPTY_DETAILS = {
   street: "",
+  city: "",
   state: "",
   zip: "",
   contactPhone: "",
@@ -53,7 +55,7 @@ export function DispatchDesk() {
 
   function validate(): Errors {
     const next: Errors = {};
-    if (!customerName.trim()) next.customerName = "Enter the contact personnel name.";
+    if (!customerName.trim()) next.customerName = "Enter the approval personnel name.";
     if (phone.replace(/\D/g, "").length < 7) next.phone = "Enter the company phone number.";
     if (!EMAIL.test(email.trim())) next.email = "Enter the company email.";
     if (!description.trim()) next.description = "Enter what they called about.";
@@ -115,6 +117,7 @@ export function DispatchDesk() {
     setDetails({
       ...EMPTY_DETAILS,
       street: customer.street,
+      city: customer.city,
       state: customer.state,
       zip: customer.zip,
       contactPhone: customer.contactPhone,
@@ -231,14 +234,17 @@ export function DispatchDesk() {
               placeholder="Street address"
             />
           </Field>
+          <Field label="Company city">
+            <TextInput
+              value={details.city}
+              onChange={(event) => setDetails({ ...details, city: event.target.value })}
+              autoComplete="address-level2"
+              placeholder="City"
+            />
+          </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Company state">
-              <TextInput
-                value={details.state}
-                onChange={(event) => setDetails({ ...details, state: event.target.value })}
-                autoComplete="address-level1"
-                placeholder="State"
-              />
+              <StateSelect value={details.state} onChange={(state) => setDetails({ ...details, state })} />
             </Field>
             <Field label="Company zipcode">
               <TextInput
@@ -251,22 +257,22 @@ export function DispatchDesk() {
             </Field>
           </div>
           <h3 className="pt-2 text-sm font-medium text-ink">Personnel</h3>
-          <Field label="Contact personnel name" error={errors.customerName} required>
+          <Field label="Approval personnel name" error={errors.customerName} required>
             <TextInput
               value={customerName}
               onChange={(event) => setCustomerName(event.target.value)}
               autoComplete="name"
-              placeholder="Contact name"
+              placeholder="Approval name"
               required
             />
           </Field>
-          <Field label="Contact personnel phone number">
+          <Field label="Approval personnel phone number">
             <TextInput
               value={details.contactPhone}
               onChange={(event) => setDetails({ ...details, contactPhone: event.target.value })}
               autoComplete="tel"
               inputMode="tel"
-              placeholder="Contact phone"
+              placeholder="Approval phone"
             />
           </Field>
           {linkedContacts.length > 1 ? (

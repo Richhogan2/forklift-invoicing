@@ -18,6 +18,7 @@ export type CustomerPick = {
   phone: string;
   email: string;
   street: string;
+  city: string;
   state: string;
   zip: string;
   contactName: string;
@@ -115,6 +116,7 @@ function customersFrom(companies: Company[], jobs: Job[], orders: PartsOrder[]):
         phone: row.saved?.phone.trim() || firstFilled([...jobs.map((job) => job.phone), ...row.orders.map((order) => order.phone)]),
         email: row.saved?.email.trim() || firstFilled([...jobs.map((job) => job.email), ...row.orders.map((order) => order.email)]),
         street: row.saved?.street.trim() || firstFilled([...jobs.map((job) => job.street), ...row.orders.map((order) => order.street)]),
+        city: row.saved?.city?.trim() || firstFilled([...jobs.map((job) => job.city ?? ""), ...row.orders.map((order) => order.city ?? "")]),
         state: row.saved?.state.trim() || firstFilled([...jobs.map((job) => job.state), ...row.orders.map((order) => order.state)]),
         zip: row.saved?.zip.trim() || firstFilled([...jobs.map((job) => job.zip), ...row.orders.map((order) => order.zip)]),
         contactName: contact.name,
@@ -191,7 +193,7 @@ export function CustomerSource({
                   >
                     <p className="font-medium text-ink">{customer.name}</p>
                     <p className="text-sm text-muted">
-                      {[customer.contactName, customer.phone || customer.contactPhone, customer.state]
+                      {[customer.contactName, customer.phone || customer.contactPhone, customer.city, customer.state]
                         .filter(Boolean)
                         .join(" · ") || "No contact yet"}
                     </p>
@@ -202,7 +204,7 @@ export function CustomerSource({
           )}
         </>
       ) : (
-        <p className="text-sm text-muted">Enter the company and contact for this order.</p>
+        <p className="text-sm text-muted">Enter the company and approval personnel for this order.</p>
       )}
     </div>
   );

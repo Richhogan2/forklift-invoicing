@@ -112,6 +112,11 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
     else void navigate({ to: "/", search: { tab: null, order: null, list: null } });
   }
 
+  function saveForLater() {
+    if (!started) setIntakeStatus(current.id, "pending");
+    void navigate({ to: "/", search: { tab: null, order: null, list: null } });
+  }
+
   async function linkPerson(personId: string) {
     setLinking(true);
     setLinkError("");
@@ -632,6 +637,11 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
         >
           {job.status === "completed" ? "Void invoice" : "Delete work order"}
         </Button>
+        ) : null}
+        {!locked ? (
+          <Button className="w-full" onClick={saveForLater}>
+            Save
+          </Button>
         ) : null}
           </>
         )}

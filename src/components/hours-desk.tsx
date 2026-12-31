@@ -92,42 +92,6 @@ function DeskCard({ person, mine }: { person: DeskCounts; mine?: boolean }) {
   );
 }
 
-function NonBillableForm() {
-  const [day, setDay] = useState(new Date().toISOString().slice(0, 10));
-  const [hours, setHours] = useState(0);
-  const [note, setNote] = useState("");
-  const add = useShop((state) => state.addNonBillable);
-
-  function submit() {
-    if (hours <= 0 || !note.trim()) return;
-    if (!window.confirm("This cannot be edited later. Are you sure the hours and description are correct?")) return;
-    add(day, hours, note);
-    setHours(0);
-    setNote("");
-  }
-
-  return (
-    <section className="rounded-xl border border-line bg-surface p-4">
-      <h2 className="text-lg font-medium text-ink">Non-billable hours</h2>
-      <p className="mt-1 text-sm text-muted">Time not on a work order. After you save, only an administrator can change it.</p>
-      <div className="mt-3 grid gap-3">
-        <label className="block text-sm">
-          <span className="mb-1 block text-ink">Day</span>
-          <input type="date" value={day} onChange={(e) => setDay(e.target.value)} className="min-h-11 w-full rounded-sm border border-line bg-surface px-3 text-base text-ink" />
-        </label>
-        <label className="block text-sm">
-          <span className="mb-1 block text-ink">Hours</span>
-          <input type="number" min="0" step="0.5" value={hours || ""} onChange={(e) => setHours(Number(e.target.value) || 0)} className="min-h-11 w-full rounded-sm border border-line bg-surface px-3 text-base text-ink" />
-        </label>
-        <label className="block text-sm">
-          <span className="mb-1 block text-ink">What you did</span>
-          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} className="w-full rounded-sm border border-line bg-surface px-3 py-2 text-base text-ink" />
-        </label>
-        <button type="button" onClick={submit} className="min-h-11 rounded-sm bg-accent text-sm font-medium text-accent-fg">Save non-billable hours</button>
-      </div>
-    </section>
-  );
-}
 
 export function HoursDesk() {
   const role = useShop((state) => state.role);
@@ -149,7 +113,7 @@ export function HoursDesk() {
   if (role === "tech") {
     return (
       <div className="mt-5 grid gap-4">
-        <NonBillableForm />
+        
         {mineTech ? <TechCard person={mineTech} todayKey={board.todayKey} mine /> : <p className="text-sm text-muted">No hours yet.</p>}
       </div>
     );
@@ -158,7 +122,7 @@ export function HoursDesk() {
   if (role === "dispatcher") {
     return (
       <div className="mt-5 grid gap-4">
-        <NonBillableForm />
+        
         {mineDesk ? <DeskCard person={mineDesk} mine /> : <p className="text-sm text-muted">No desk totals yet.</p>}
       </div>
     );
@@ -166,7 +130,7 @@ export function HoursDesk() {
 
   return (
     <div className="mt-5 grid gap-4">
-      <NonBillableForm />
+      
       <section className="rounded-xl border border-line bg-surface p-4">
         <h2 className="text-lg font-medium text-ink">Look up a day</h2>
         <p className="mt-1 text-sm text-muted">Hours each tech or administrator wrote on invoices that day.</p>

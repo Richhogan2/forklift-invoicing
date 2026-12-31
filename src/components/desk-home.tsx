@@ -26,6 +26,7 @@ import { Decisions } from "@/components/decisions";
 import { DispatchDesk } from "@/components/dispatch-desk";
 import { Financials } from "@/components/financials";
 import { HoursDesk } from "@/components/hours-desk";
+import { NonBillableTab } from "@/components/non-billable-tab";
 import { PlannedMaintenance } from "@/components/planned-maintenance";
 import { FindCompany } from "@/components/find-company";
 import { FindPartsOrder } from "@/components/find-parts-order";
@@ -91,6 +92,7 @@ function Panel({ tab, order, list }: { tab: HomeTab; order: string | null; list:
   }
   if (tab === "financials") return <Financials />;
   if (tab === "dashboard") return <HoursDesk />;
+  if (tab === "non-billable") return <NonBillableTab />;
   if (tab === "decisions") return <Decisions />;
   if (tab === "planned-maintenance") return <PlannedMaintenance />;
   return null;

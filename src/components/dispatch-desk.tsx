@@ -404,9 +404,6 @@ export function DispatchDesk() {
                 </button>
               ))}
             </div>
-            <p className="mt-2 text-sm text-faint">
-              If a part still has no price, the signature saves the invoice as Pending with those parts at $0. An administrator or dispatcher adds the prices and closes it.
-            </p>
           </fieldset>
           <Button type="submit" className="w-full" disabled={saving}>
             {saving ? "Saving" : "Create work order"}

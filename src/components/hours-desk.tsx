@@ -96,7 +96,7 @@ export function HoursDesk() {
   const members = useShop((state) => state.members);
   const people = members.length > 0 ? members : [{ userId, name: userName, role, email: "", shortCode }];
   const board = hoursBoard(jobs, partsOrders, purchaseOrders, people);
-  const mineTech = board.techs.find((person) => person.userId === userId);
+  const mineTech = board.techs.find((person) => person.userId === userId) ?? board.admins.find((person) => person.userId === userId);
   const mineDesk = board.dispatchers.find((person) => person.userId === userId);
   const [day, setDay] = useState(board.todayKey);
   const looked = hoursOnDay(jobs, people, day);
@@ -118,7 +118,7 @@ export function HoursDesk() {
     <div className="mt-5 grid gap-4">
       <section className="rounded-xl border border-line bg-surface p-4">
         <h2 className="text-lg font-medium text-ink">Look up a day</h2>
-        <p className="mt-1 text-sm text-muted">Hours each tech wrote on invoices that day.</p>
+        <p className="mt-1 text-sm text-muted">Hours each tech or administrator wrote on invoices that day.</p>
         <label className="mt-3 block text-sm">
           <span className="mb-1 block text-ink">Day</span>
           <input
@@ -160,6 +160,13 @@ export function HoursDesk() {
         <h2 className="text-sm font-medium text-muted">Techs</h2>
         {board.techs.length === 0 ? <p className="text-sm text-muted">No techs yet.</p> : null}
         {board.techs.map((person) => (
+          <TechCard key={person.userId} person={person} todayKey={board.todayKey} />
+        ))}
+      </section>
+      <section className="grid gap-3">
+        <h2 className="text-sm font-medium text-muted">Administrators</h2>
+        {board.admins.length === 0 ? <p className="text-sm text-muted">No administrators yet.</p> : null}
+        {board.admins.map((person) => (
           <TechCard key={person.userId} person={person} todayKey={board.todayKey} />
         ))}
       </section>

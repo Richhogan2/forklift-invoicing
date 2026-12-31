@@ -44,6 +44,7 @@ export function DispatchDesk() {
   const [assignedUserId, setAssignedUserId] = useState("");
   const members = useShop((state) => state.members);
   const role = useShop((state) => state.role);
+  const userId = useShop((state) => state.userId);
   const [customerMode, setCustomerMode] = useState<"new" | "existing">("existing");
   const [showCustomer, setShowCustomer] = useState(false);
   const [linkedTrucks, setLinkedTrucks] = useState<TruckPick[]>([]);
@@ -84,7 +85,7 @@ export function DispatchDesk() {
         status,
         orderType,
         pmPlan: null,
-        assignedUserId,
+        assignedUserId: role === "tech" ? userId : assignedUserId,
       });
       setErrors({});
       await navigate({ to: "/jobs/$jobId", params: { jobId: job.id }, search: { from: "create-wo" } });

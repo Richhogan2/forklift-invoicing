@@ -2327,7 +2327,7 @@ export const resolveDecision = createServerFn({ method: "POST" })
 
 export const saveNonBillable = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .inputValidator((data: { day: string; hours: number; description: string }) => data)
+  .validator((data: { day: string; hours: number; description: string }) => data)
   .handler(async ({ context, data }) => {
     const shopId = await requireShop(context.userId);
     const sql = await getSql();

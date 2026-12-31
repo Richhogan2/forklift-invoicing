@@ -5,6 +5,7 @@ import { ShopHeader } from "@/components/shop-header";
 import { SignaturePad } from "@/components/signature-pad";
 import { SyncStatus } from "@/components/sync-status";
 import { Button, Field, NumberField, TextArea, TextInput } from "@/components/ui";
+import { StateSelect } from "@/components/state-select";
 import { QbNoticeBanner } from "@/components/qb-notice";
 import { unpricedPartCount } from "@/lib/shop/books";
 import { techCanSeeJob } from "@/lib/shop/assign";
@@ -90,8 +91,8 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
   const locked = job.status === "completed" || job.status === "void";
   const summary = locked || customerView;
   const started = !!job.startedAt;
-  const bill = totals({ ...job, taxPercent: job.status === "completed" || job.status === "void" ? job.taxPercent : settings.taxPercent });
-  const taxRate = job.status === "completed" || job.status === "void" ? job.taxPercent : settings.taxPercent;
+  const taxRate = locked ? job.taxPercent : settings.taxPercent;
+  const bill = totals({ ...job, taxPercent: taxRate });
   const needsPrice = unpricedPartCount(job.parts) > 0;
   const editor = role === "owner" || role === "dispatcher";
   const shop = settings.shopName.trim();
@@ -110,6 +111,11 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
     const saved = await completeJob(current.id, signature, signerName);
     if (!saved) setSignError("Could not save the signature.");
     else void navigate({ to: "/", search: { tab: null, order: null, list: null } });
+  }
+
+  function saveForLater() {
+    if (!started) setIntakeStatus(current.id, "pending");
+    void navigate({ to: "/", search: { tab: null, order: null, list: null } });
   }
 
   async function linkPerson(personId: string) {
@@ -236,18 +242,21 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
               <Field label="Company street address">
                 <TextInput value={job.street} onChange={(event) => updateJob(job.id, { street: event.target.value })} />
               </Field>
+              <Field label="Company city">
+                <TextInput value={job.city ?? ""} onChange={(event) => updateJob(job.id, { city: event.target.value })} />
+              </Field>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Company state">
-                  <TextInput value={job.state} onChange={(event) => updateJob(job.id, { state: event.target.value })} />
+                  <StateSelect value={job.state} onChange={(state) => updateJob(job.id, { state })} />
                 </Field>
                 <Field label="Company zipcode">
                   <TextInput value={job.zip} inputMode="numeric" onChange={(event) => updateJob(job.id, { zip: event.target.value })} />
                 </Field>
               </div>
-              <Field label="Contact personnel name">
+              <Field label="Approval personnel name">
                 <TextInput value={job.customerName} onChange={(event) => updateJob(job.id, { customerName: event.target.value })} />
               </Field>
-              <Field label="Contact personnel phone number">
+              <Field label="Approval personnel phone number">
                 <TextInput value={job.contactPhone} inputMode="tel" onChange={(event) => updateJob(job.id, { contactPhone: event.target.value })} />
               </Field>
               <Field label="Truck make">
@@ -286,8 +295,8 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
               {job.company.trim() ? <p className="text-base font-medium text-ink">{job.company}</p> : null}
               <p className="text-muted">{job.phone}</p>
               <p className="text-muted">{job.email}</p>
-              {[job.street, job.state, job.zip].some((part) => part.trim()) ? (
-                <p className="text-muted">{[job.street, job.state, job.zip].filter((part) => part.trim()).join(", ")}</p>
+              {[job.street, job.city, job.state, job.zip].some((part) => (part ?? "").trim()) ? (
+                <p className="text-muted">{[job.street, job.city, job.state, job.zip].filter((part) => (part ?? "").trim()).join(", ")}</p>
               ) : null}
               <p className="mt-3 text-base font-medium text-ink">{job.customerName}</p>
               {job.contactPhone.trim() ? <p className="text-muted">{job.contactPhone}</p> : null}
@@ -557,9 +566,11 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
         ) : null}
         {customerView ? (
           <>
-            <Button variant="secondary" className="w-full" onClick={() => setCustomerView(false)}>
-              Save
-            </Button>
+            {!locked ? (
+              <Button className="w-full" onClick={saveForLater}>
+                Save
+              </Button>
+            ) : null}
             <section className="rounded-xl border border-line bg-surface p-4">
               <h2 className="text-lg font-medium text-ink">Signature</h2>
               <p className="mt-1 text-sm text-muted">Review the work above, then sign.</p>
@@ -576,9 +587,17 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
                 Sign
               </Button>
             </section>
+            <Button variant="secondary" className="w-full" onClick={() => setCustomerView(false)}>
+              Back to editing
+            </Button>
           </>
         ) : (
           <>
+        {!locked ? (
+          <Button className="w-full" onClick={saveForLater}>
+            Save
+          </Button>
+        ) : null}
         {!started ? (
           <Button className="w-full" onClick={() => startJob(job.id)}>
             Start job

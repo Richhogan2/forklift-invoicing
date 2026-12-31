@@ -77,6 +77,7 @@ type JobPatch = Partial<
     | "phone"
     | "email"
     | "street"
+    | "city"
     | "state"
     | "zip"
     | "contactPhone"
@@ -729,6 +730,7 @@ export const useShop = create<ShopState>((set, get) => ({
         phone: input.phone,
         email: input.email,
         street: input.street,
+        city: input.city ?? "",
         state: input.state,
         zip: input.zip,
         contactPhone: input.contactPhone,
@@ -768,6 +770,7 @@ export const useShop = create<ShopState>((set, get) => ({
             phone: input.phone,
             email: input.email,
             street: input.street,
+            city: input.city ?? "",
             state: input.state,
             zip: input.zip,
             contactName: input.customerName,
@@ -807,6 +810,7 @@ export const useShop = create<ShopState>((set, get) => ({
       phone: input.phone,
       email: input.email,
       street: input.street,
+      city: input.city ?? "",
       state: input.state,
       zip: input.zip,
       contactPhone: input.contactPhone,
@@ -1003,6 +1007,7 @@ export const useShop = create<ShopState>((set, get) => ({
           phone: job.phone,
           email: job.email,
           street: job.street,
+          city: job.city ?? "",
           state: job.state,
           zip: job.zip,
           contactPhone: job.contactPhone,
@@ -1216,6 +1221,7 @@ export const useShop = create<ShopState>((set, get) => ({
       signerName: signerName.trim(),
       signedAt: now,
       completedAt: needsPrice ? null : now,
+      taxPercent: needsPrice ? current.taxPercent : get().settings.taxPercent,
     };
     set({ jobs: mapJob(get().jobs, id, () => saved) });
     if (isDemo()) {
@@ -1248,7 +1254,7 @@ export const useShop = create<ShopState>((set, get) => ({
       const now = new Date().toISOString();
       set({
         error: null,
-        jobs: mapJob(get().jobs, id, (job) => ({ ...job, status: "completed", completedAt: job.completedAt ?? now })),
+        jobs: mapJob(get().jobs, id, (job) => ({ ...job, status: "completed", completedAt: job.completedAt ?? now, taxPercent: get().settings.taxPercent })),
       });
       saveDemoFromState();
       return;
@@ -1267,7 +1273,7 @@ export const useShop = create<ShopState>((set, get) => ({
     const now = new Date().toISOString();
     set({
       error: null,
-      jobs: mapJob(get().jobs, id, (job) => ({ ...job, status: "completed", completedAt: job.completedAt ?? now })),
+      jobs: mapJob(get().jobs, id, (job) => ({ ...job, status: "completed", completedAt: job.completedAt ?? now, taxPercent: get().settings.taxPercent })),
     });
     void closeJobFn({ data: id }).catch(async (error) => {
       if (isOfflineError(error)) return;

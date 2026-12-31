@@ -95,6 +95,11 @@ function DeskCard({ person, mine }: { person: DeskCounts; mine?: boolean }) {
   return (
     <section className="rounded-xl border border-line bg-surface p-4">
       <h2 className="text-lg font-medium text-ink">{mine ? "Your desk" : person.name}</h2>
+      <p className="mt-2 text-sm text-ink">
+        Today {person.todayTasks} tasks
+        <span className="text-muted"> · typical day ~{person.typicalDay}</span>
+      </p>
+      <p className="mt-1 text-xs text-muted">Typical day is the average of the last 7 days. No target — just a guideline from recent volume.</p>
       <p className="mt-1 text-sm text-muted">Counted from initials {person.code}. A parts order or PO does not need a linked person.</p>
       <div className="mt-3 grid grid-cols-2 gap-2">
         {rows.map(([label, count]) => (

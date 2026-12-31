@@ -29,6 +29,8 @@ export type DeskCounts = {
   linked: number;
   parts: number;
   purchaseOrders: number;
+  todayTasks: number;
+  typicalDay: number;
 };
 
 type Person = { userId: string; name: string; role: string; shortCode: string };
@@ -114,6 +116,27 @@ export function hoursBoard(jobs: Job[], partsOrders: PartsOrder[], purchaseOrder
     .filter((member) => member.role === "dispatcher" && lineCode(member.shortCode))
     .map((member) => {
       const code = lineCode(member.shortCode);
+      const dayTotals = new Map<string, number>();
+      const bump = (stamp: string | null | undefined) => {
+        if (!stamp) return;
+        const date = new Date(stamp);
+        if (Number.isNaN(date.getTime())) return;
+        const key = dayKey(date);
+        dayTotals.set(key, (dayTotals.get(key) ?? 0) + 1);
+      };
+      for (const job of jobs) {
+        if (lineCode(job.creatorInitials) === code) bump(job.createdAt);
+        if (lineCode(job.linkedBy) === code && job.assignedUserId) bump(job.createdAt);
+      }
+      for (const order of partsOrders) if (lineCode(order.creatorInitials) === code) bump(order.createdAt);
+      for (const order of purchaseOrders) if (lineCode(order.creatorInitials) === code) bump(order.createdAt);
+      const past = [];
+      for (let i = 1; i <= 7; i++) {
+        const d = new Date(now);
+        d.setDate(d.getDate() - i);
+        past.push(dayTotals.get(dayKey(d)) ?? 0);
+      }
+      const typical = past.length ? Math.round((past.reduce((a, b) => a + b, 0) / past.length) * 10) / 10 : 0;
       return {
         userId: member.userId,
         name: member.name || code,
@@ -122,6 +145,8 @@ export function hoursBoard(jobs: Job[], partsOrders: PartsOrder[], purchaseOrder
         linked: jobs.filter((job) => lineCode(job.linkedBy) === code && job.assignedUserId).length,
         parts: partsOrders.filter((order) => lineCode(order.creatorInitials) === code).length,
         purchaseOrders: purchaseOrders.filter((order) => lineCode(order.creatorInitials) === code).length,
+        todayTasks: dayTotals.get(todayKey) ?? 0,
+        typicalDay: typical,
       };
     });
   for (const list of [techs, admins, dispatcherHours]) {

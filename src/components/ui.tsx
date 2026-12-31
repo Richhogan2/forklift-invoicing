@@ -1,4 +1,4 @@
-import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/lib/cn";
 import { fieldText, MAX_MONEY } from "@/lib/shop/fields";
@@ -118,7 +118,9 @@ export function NumberField({
   required?: boolean;
 }) {
   const [text, setText] = useState(String(value));
+  const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
+    if (document.activeElement === ref.current) return;
     setText(String(value));
   }, [value]);
 
@@ -133,6 +135,7 @@ export function NumberField({
 
   return (
     <input
+      ref={ref}
       aria-label={label}
       inputMode="decimal"
       value={text}

@@ -46,6 +46,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
   const [signError, setSignError] = useState("");
   const [linkError, setLinkError] = useState("");
   const [linking, setLinking] = useState(false);
+  const [saving, setSaving] = useState(false);
   const back = HOME_TABS.find((tab) => tab.id === from)?.label ?? "Home";
   const goHome = from === "create-wo";
   const backTo = { tab: goHome ? null : from, order: null, list: null };
@@ -113,9 +114,18 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
     else void navigate({ to: "/", search: { tab: null, order: null, list: null } });
   }
 
-  function saveForLater() {
-    if (!started) setIntakeStatus(current.id, "pending");
-    void navigate({ to: "/", search: { tab: null, order: null, list: null } });
+  async function saveForLater() {
+    if (saving) return;
+    setSaving(true);
+    try {
+      if (!started) setIntakeStatus(current.id, "pending");
+      await useShop.getState().flushEdits();
+      void navigate({ to: "/", search: { tab: null, order: null, list: null } });
+    } catch (error) {
+      useShop.setState({ error: error instanceof Error ? error.message : "Could not save." });
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function linkPerson(personId: string) {
@@ -567,8 +577,8 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
         {customerView ? (
           <>
             {!locked ? (
-              <Button className="w-full" onClick={saveForLater}>
-                Save
+              <Button className="w-full" disabled={saving} onClick={() => void saveForLater()}>
+                {saving ? "Saving" : "Save"}
               </Button>
             ) : null}
             <section className="rounded-xl border border-line bg-surface p-4">
@@ -594,8 +604,8 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
         ) : (
           <>
         {!locked ? (
-          <Button className="w-full" onClick={saveForLater}>
-            Save
+          <Button className="w-full" disabled={saving} onClick={() => void saveForLater()}>
+            {saving ? "Saving" : "Save"}
           </Button>
         ) : null}
         {!started ? (

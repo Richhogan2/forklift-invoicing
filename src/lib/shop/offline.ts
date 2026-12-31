@@ -51,10 +51,33 @@ function sameLabor(a: LaborLine, b: LaborLine): boolean {
 }
 
 function samePart(a: PartLine, b: PartLine): boolean {
-  return a.partNumber === b.partNumber && a.description === b.description && a.qty === b.qty && a.price === b.price;
+  return (
+    a.partNumber === b.partNumber &&
+    a.description === b.description &&
+    a.qty === b.qty &&
+    a.price === b.price &&
+    (a.noCharge === true) === (b.noCharge === true) &&
+    (a.taxable !== false) === (b.taxable !== false)
+  );
 }
 
-function sameQueuedPayload(a: QueuedOp, b: QueuedOp): boolean {
+function grew(shop: string, phone: string): boolean {
+  return shop.trim().length > 0 && phone.length > shop.length && phone.startsWith(shop);
+}
+
+/** The shop text is an earlier keystroke of this phone's line, not a second person. */
+function laborIsOwnDraft(shop: LaborLine, phone: LaborLine): boolean {
+  return grew(shop.description, phone.description);
+}
+
+function partIsOwnDraft(shop: PartLine, phone: PartLine): boolean {
+  const descOk = phone.description.startsWith(shop.description);
+  const numOk = phone.partNumber.startsWith(shop.partNumber);
+  if (!descOk || !numOk) return false;
+  return grew(shop.description, phone.description) || grew(shop.partNumber, phone.partNumber);
+}
+
+export function sameQueuedPayload(a: QueuedOp, b: QueuedOp): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === "notes" && b.kind === "notes") return a.workNotes === b.workNotes;
   if (a.kind === "labor-save" && b.kind === "labor-save") return sameLabor(a.line, b.line);
@@ -68,6 +91,24 @@ export function queueAfterSend(queue: QueuedOp[], sent: QueuedOp): QueuedOp[] {
   if (!latest) return queue;
   if (!sameQueuedPayload(latest, sent)) return queue.map((item) => (item.id === sent.id ? { ...latest, sending: false } : item));
   return queue.filter((item) => item.id !== sent.id);
+}
+
+function rebase(item: QueuedOp, sent: QueuedOp): QueuedOp {
+  if (sent.kind === "labor-save" && item.kind === "labor-save" && item.lineId === sent.lineId && !sameLabor(item.line, sent.line)) {
+    return { ...item, base: sent.line };
+  }
+  if (sent.kind === "part-save" && item.kind === "part-save" && item.lineId === sent.lineId && !samePart(item.line, sent.line)) {
+    return { ...item, base: sent.line };
+  }
+  if (sent.kind === "notes" && item.kind === "notes" && item.jobId === sent.jobId && item.workNotes !== sent.workNotes) {
+    return { ...item, base: sent.workNotes };
+  }
+  return item;
+}
+
+/** After a line lands on the shop, later keystrokes must compare against that copy, not the original. */
+export function settleSent(queue: QueuedOp[], sent: QueuedOp): QueuedOp[] {
+  return queueAfterSend(queue.map((item) => rebase(item, sent)), sent);
 }
 
 export function releaseSend(queue: QueuedOp[], id: string): QueuedOp[] {
@@ -156,7 +197,7 @@ export function decide(op: QueuedOp, job: Job | undefined, queue: QueuedOp[]): S
       return { type: "conflict", canKeep: true, message: "Labor was changed on another phone. Review it before replacing it." };
     }
     if (sameLabor(line, op.line)) return { type: "drop" };
-    if (op.force || !op.base || sameLabor(line, op.base)) return { type: "run" };
+    if (op.force || !op.base || sameLabor(line, op.base) || laborIsOwnDraft(line, op.line)) return { type: "run" };
     return { type: "conflict", canKeep: true, message: "Labor was changed on another phone. Your copy is still on this phone." };
   }
   if (op.kind === "part-save" || op.kind === "part-remove") {
@@ -172,13 +213,13 @@ export function decide(op: QueuedOp, job: Job | undefined, queue: QueuedOp[]): S
       return { type: "conflict", canKeep: true, message: "A part was changed on another phone. Review it before replacing it." };
     }
     if (samePart(line, op.line)) return { type: "drop" };
-    if (op.force || !op.base || samePart(line, op.base)) return { type: "run" };
+    if (op.force || !op.base || samePart(line, op.base) || partIsOwnDraft(line, op.line)) return { type: "run" };
     return { type: "conflict", canKeep: true, message: "A part was changed on another phone. Your copy is still on this phone." };
   }
   if (op.kind === "notes") {
     if (job.status === "completed") return { type: "conflict", canKeep: false, message: "This work order was closed before the notes synced." };
     if (job.workNotes === op.workNotes) return { type: "drop" };
-    if (op.force || job.workNotes === op.base) return { type: "run" };
+    if (op.force || job.workNotes === op.base || grew(job.workNotes, op.workNotes)) return { type: "run" };
     return { type: "conflict", canKeep: true, message: "Notes were changed on another phone. Your notes are still on this phone." };
   }
   if (op.kind === "signature") {

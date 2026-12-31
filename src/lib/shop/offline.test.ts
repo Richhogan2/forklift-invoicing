@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decide, decisionView, enqueueOp, mergeJobs, queueAfterSend, type QueuedOp } from "./offline.ts";
+import { decide, decisionView, enqueueOp, mergeJobs, queueAfterSend, settleSent, type QueuedOp } from "./offline.ts";
 import { nextShortCode, personInitials } from "./prefix.ts";
 import type { Job, LaborLine, PartLine } from "./types.ts";
 
@@ -167,6 +167,59 @@ test("a repeated labor save does not create a second line update", () => {
   assert.equal(queue.length, 1);
   assert.equal(queue[0].kind === "labor-save" && queue[0].line.description, "second");
   assert.equal(queue[0].kind === "labor-save" && queue[0].base?.description, "");
+});
+
+test("a longer labor line continues the shop draft instead of conflicting", () => {
+  const op: QueuedOp = {
+    id: "s",
+    kind: "labor-save",
+    jobId: "job-1",
+    lineId: "line-1",
+    line: labor({ description: "Replaced the hydraulic hose", hours: 2, rate: 135 }),
+    base: labor({ description: "" }),
+  };
+  const shop = job({ labor: [labor({ description: "Replaced the", hours: 1, rate: 135 })] });
+  assert.equal(decide(op, shop, []).type, "run");
+});
+
+test("a different labor line still conflicts", () => {
+  const op: QueuedOp = {
+    id: "s",
+    kind: "labor-save",
+    jobId: "job-1",
+    lineId: "line-1",
+    line: labor({ description: "Replaced the hose", hours: 2 }),
+    base: labor(),
+  };
+  const shop = job({ labor: [labor({ description: "Customer declined the repair", hours: 1 })] });
+  assert.equal(decide(op, shop, []).type, "conflict");
+});
+
+test("a save that lands mid-typing becomes the base for the finished line", () => {
+  const sent: QueuedOp = {
+    id: "s",
+    kind: "labor-save",
+    jobId: "job-1",
+    lineId: "line-1",
+    line: labor({ description: "Replaced the", hours: 1 }),
+    base: labor(),
+    sending: true,
+  };
+  const finished: QueuedOp = {
+    id: "s2",
+    kind: "labor-save",
+    jobId: "job-1",
+    lineId: "line-1",
+    line: labor({ description: "Replaced the hydraulic hose", hours: 2 }),
+    base: labor(),
+  };
+  const settled = settleSent([sent, finished], sent);
+  assert.equal(settled.length, 1);
+  const kept = settled[0];
+  assert.equal(kept.kind === "labor-save" && kept.line.description, "Replaced the hydraulic hose");
+  assert.equal(kept.kind === "labor-save" && kept.line.hours, 2);
+  assert.equal(kept.kind === "labor-save" && kept.base?.description, "Replaced the");
+  assert.equal(kept.kind === "labor-save" && kept.base?.hours, 1);
 });
 
 test("notes run when the shop copy still matches the base", () => {

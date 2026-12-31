@@ -66,7 +66,7 @@ import { buildBackup, type BackupDecision, type ShopBackup } from "@/lib/shop/ba
 import { personInitials, lineCode, setActivePrefix } from "@/lib/shop/prefix";
 import { addOp, readCache, readConflicts, readQueue, takeLocalNumber, writeCache, writeConflicts, writeQueue } from "@/lib/shop/offline-db";
 import { unpricedPartCount } from "@/lib/shop/books";
-import { browserOnline, decide, decisionView, isOfflineError, mergeJobs, mergeOrders, queueAfterSend, releaseSend, type QueuedOp, type SyncConflict } from "@/lib/shop/offline";
+import { browserOnline, decide, decisionView, isOfflineError, mergeJobs, mergeOrders, releaseSend, sameQueuedPayload, settleSent, type QueuedOp, type SyncConflict } from "@/lib/shop/offline";
 import { demoActor, isDemo, readDemo, writeDemo, type DemoBoard } from "@/lib/shop/demo";
 
 type JobPatch = Partial<
@@ -119,6 +119,7 @@ type ShopState = {
   conflicts: SyncConflict[];
   decisions: ShopDecision[];
   refresh: (force?: boolean) => Promise<void>;
+  flushEdits: () => Promise<void>;
   createShop: (name: string) => Promise<void>;
   addLogin: (input: { name: string; email: string; password: string; role: ShopRole }) => Promise<void>;
   joinShop: (code: string) => Promise<void>;
@@ -197,7 +198,7 @@ function schedule(key: string, fn: () => Promise<void>) {
       timers.delete(key);
       pendingSaves.delete(key);
       void fn().catch((error) => {
-        if (!isOfflineError(error)) void useShop.getState().refresh(true);
+        if (!isOfflineError(error)) useShop.setState({ error: message(error) });
       });
     }, 400),
   );
@@ -400,13 +401,18 @@ async function applyOwnerChoices(): Promise<void> {
   await writeMineConflicts(conflicts);
 }
 
-async function flushFieldQueue(): Promise<void> {
+async function flushFieldQueue(force = false, depth = 0): Promise<void> {
   if (isDemo()) return;
   if (!browserOnline()) {
     useShop.setState({ offline: true, syncing: false });
     return;
   }
-  if (flushing) return flushing;
+  if (!force && (editing() || pendingSaves.size > 0)) return;
+  if (flushing) {
+    await flushing;
+    if (depth >= 3 || (!force && (editing() || pendingSaves.size > 0))) return;
+    return flushFieldQueue(force, depth + 1);
+  }
   flushing = (async () => {
     useShop.setState({ syncing: true, offline: false });
     try {
@@ -418,11 +424,15 @@ async function flushFieldQueue(): Promise<void> {
       }
     }
     let conflicts = mineConflicts(await readConflicts());
-    for (const op of mineQueue(await readQueue())) {
+    const deferred = new Set<string>();
+    let spins = 0;
+    while (spins < 40) {
+      if (!force && (editing() || pendingSaves.size > 0)) break;
+      spins += 1;
       const queue = mineQueue(await readQueue());
-      if (!queue.some((item) => item.id === op.id)) continue;
+      const op = queue.find((item) => !item.sending && !deferred.has(item.id));
+      if (!op) break;
       conflicts = mineConflicts(await readConflicts());
-      if (conflicts.some((item) => item.opId === op.id && item.reported)) continue;
       let board: ShopBoard;
       try {
         board = await getBoard();
@@ -442,65 +452,86 @@ async function flushFieldQueue(): Promise<void> {
         }
         throw error;
       }
-      const step = decide(op, board.jobs.find((item) => item.id === op.jobId), queue);
-      if (step.type === "wait") continue;
+      const latest = mineQueue(await readQueue()).find((item) => item.id === op.id);
+      if (!latest || latest.sending) continue;
+      const liveQueue = mineQueue(await readQueue());
+      const step = decide(latest, board.jobs.find((item) => item.id === latest.jobId), liveQueue);
+      if (step.type === "wait") {
+        deferred.add(latest.id);
+        continue;
+      }
       if (step.type === "drop") {
-        await writeQueue((await readQueue()).filter((item) => item.id !== op.id));
-        conflicts = conflicts.filter((item) => item.opId !== op.id);
+        await writeQueue((await readQueue()).filter((item) => item.id !== latest.id));
+        conflicts = conflicts.filter((item) => item.opId !== latest.id);
         await writeMineConflicts(conflicts);
+        void dismissDecisionFn({ data: latest.id }).catch(() => undefined);
+        clearLineBase(latest);
         continue;
       }
       if (step.type === "conflict") {
-        const existing = conflicts.find((item) => item.opId === op.id);
-        let reported = existing?.reported === true;
-        if (!reported) {
-          try {
-            await reportDecisionFn({ data: decisionView(op, board.jobs.find((item) => item.id === op.jobId), step.message, step.canKeep) });
-            reported = true;
-          } catch (error) {
-            if (isOfflineError(error)) {
-              useShop.setState({ offline: true, syncing: false, pendingSync: queue.length, conflicts });
-              return;
-            }
+        if (!force && (editing() || pendingSaves.size > 0)) break;
+        const existing = conflicts.find((item) => item.opId === latest.id);
+        if (existing?.reported) {
+          deferred.add(latest.id);
+          continue;
+        }
+        let reported = false;
+        try {
+          await reportDecisionFn({ data: decisionView(latest, board.jobs.find((item) => item.id === latest.jobId), step.message, step.canKeep) });
+          reported = true;
+        } catch (error) {
+          if (isOfflineError(error)) {
+            useShop.setState({ offline: true, syncing: false, pendingSync: liveQueue.length, conflicts });
+            return;
           }
         }
-        conflicts = conflictFor(conflicts, op, step.message, step.canKeep, reported);
+        conflicts = conflictFor(conflicts, latest, step.message, step.canKeep, reported);
         await writeMineConflicts(conflicts);
+        deferred.add(latest.id);
         continue;
       }
+      const fresh = mineQueue(await readQueue()).find((item) => item.id === latest.id);
+      if (!fresh || fresh.sending) continue;
+      if (!sameQueuedPayload(fresh, latest)) continue;
       try {
-        await writeQueue((await readQueue()).map((item) => (item.id === op.id ? { ...item, sending: true } : item)));
-        const sent = { ...op, sending: true };
+        await writeQueue((await readQueue()).map((item) => (item.id === fresh.id ? { ...fresh, sending: true } : item)));
+        const sent = { ...fresh, sending: true as const };
         const blocked = await runQueued(sent);
         if (blocked) {
-          await writeQueue(releaseSend(await readQueue(), op.id));
+          await writeQueue(releaseSend(await readQueue(), fresh.id));
           const canKeep = blocked.includes("still on this phone");
           let reported = false;
           try {
-            await reportDecisionFn({ data: decisionView(op, board.jobs.find((item) => item.id === op.jobId), blocked, canKeep) });
+            await reportDecisionFn({ data: decisionView(fresh, board.jobs.find((item) => item.id === fresh.jobId), blocked, canKeep) });
             reported = true;
           } catch (error) {
             if (isOfflineError(error)) {
-              useShop.setState({ offline: true, syncing: false, pendingSync: queue.length, conflicts });
+              useShop.setState({ offline: true, syncing: false, pendingSync: liveQueue.length, conflicts });
               return;
             }
           }
-          conflicts = conflictFor(conflicts, op, blocked, canKeep, reported);
+          conflicts = conflictFor(conflicts, fresh, blocked, canKeep, reported);
           await writeMineConflicts(conflicts);
+          deferred.add(fresh.id);
           continue;
         }
-        const settled = queueAfterSend(await readQueue(), sent);
+        const settled = settleSent(await readQueue(), sent);
         await writeQueue(settled);
-        const kept = settled.some((item) => item.id === op.id);
+        const kept = settled.some((item) => item.id === fresh.id);
         if (!kept) {
-          conflicts = conflicts.filter((item) => item.opId !== op.id);
+          conflicts = conflicts.filter((item) => item.opId !== fresh.id);
           await writeMineConflicts(conflicts);
-          if (op.kind === "notes") noteBases.delete(op.jobId);
-          if (op.kind === "labor-save" || op.kind === "labor-remove") laborBases.delete(op.lineId);
-          if (op.kind === "part-save" || op.kind === "part-remove") partBases.delete(op.lineId);
+          clearLineBase(fresh);
+          void dismissDecisionFn({ data: fresh.id }).catch(() => undefined);
+        } else if (sent.kind === "labor-save") {
+          laborBases.set(sent.lineId, sent.line);
+        } else if (sent.kind === "part-save") {
+          partBases.set(sent.lineId, sent.line);
+        } else if (sent.kind === "notes") {
+          noteBases.set(sent.jobId, sent.workNotes);
         }
       } catch (error) {
-        await writeQueue(releaseSend(await readQueue(), op.id));
+        await writeQueue(releaseSend(await readQueue(), fresh.id));
         if (isOfflineError(error)) {
           useShop.setState({ offline: true, syncing: false, pendingSync: queue.length, conflicts });
           return;
@@ -514,8 +545,9 @@ async function flushFieldQueue(): Promise<void> {
           });
           return;
         }
-        conflicts = conflictFor(conflicts, op, message(error), false, false);
+        conflicts = conflictFor(conflicts, fresh, message(error), false, false);
         await writeMineConflicts(conflicts);
+        deferred.add(fresh.id);
       }
     }
     const pending = mineQueue(await readQueue()).length;
@@ -524,6 +556,12 @@ async function flushFieldQueue(): Promise<void> {
     flushing = null;
   });
   return flushing;
+}
+
+function clearLineBase(op: QueuedOp): void {
+  if (op.kind === "notes") noteBases.delete(op.jobId);
+  if (op.kind === "labor-save" || op.kind === "labor-remove") laborBases.delete(op.lineId);
+  if (op.kind === "part-save" || op.kind === "part-remove") partBases.delete(op.lineId);
 }
 
 async function persistLocal(): Promise<void> {
@@ -592,8 +630,9 @@ export const useShop = create<ShopState>((set, get) => ({
   decisions: [],
 
   refresh: async (force = false) => {
+    void force;
     if (isDemo()) {
-      if (!force && (editing() || pendingSaves.size > 0)) return;
+      if (editing() || pendingSaves.size > 0) return;
       const saved = readDemo();
       const actor = demoActor();
       const board = {
@@ -632,7 +671,7 @@ export const useShop = create<ShopState>((set, get) => ({
       });
       return;
     }
-    if (!force && (editing() || pendingSaves.size > 0)) return;
+    if (editing() || pendingSaves.size > 0) return;
     if (!browserOnline()) {
       await restoreOffline();
       return;
@@ -640,7 +679,7 @@ export const useShop = create<ShopState>((set, get) => ({
     try {
       await flushFieldQueue();
       const board = await getBoard();
-      if (!force && (editing() || pendingSaves.size > 0)) return;
+      if (editing() || pendingSaves.size > 0) return;
       const queue = mineQueue(await readQueue());
       const cache = await readCache();
       const localJobs = get().jobs.length > 0 ? get().jobs : cache && cache.userId === get().userId ? cache.jobs : [];
@@ -681,6 +720,15 @@ export const useShop = create<ShopState>((set, get) => ({
       }
       set({ ready: true, error: noisy ? "Couldn't load the shop. Try again." : text, syncing: false });
     }
+  },
+
+  flushEdits: async () => {
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    if (active instanceof HTMLElement) active.blur();
+    await flushPending();
+    await flushFieldQueue(true);
+    if (pendingSaves.size > 0) await flushPending();
+    await flushFieldQueue(true);
   },
 
   createShop: async (name) => {
@@ -1028,7 +1076,6 @@ export const useShop = create<ShopState>((set, get) => ({
       });
       } catch (error) {
         set({ error: message(error) });
-        if (!isOfflineError(error)) void get().refresh(true);
       }
     });
   },

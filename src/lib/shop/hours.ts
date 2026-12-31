@@ -15,6 +15,7 @@ export type TechHours = {
   total: number;
   warranty: number;
   afterHours: number;
+  nonBillable: number;
   pending: number;
   closed: number;
   days: DayBar[];
@@ -91,7 +92,7 @@ function laborHoursFor(member: Person, jobs: Job[], days: DayBar[], todayKey: st
   };
 }
 
-export function hoursBoard(jobs: Job[], partsOrders: PartsOrder[], purchaseOrders: PurchaseOrder[], members: Person[], now = new Date()): { techs: TechHours[]; admins: TechHours[]; dispatchers: DeskCounts[]; todayKey: string } {
+export function hoursBoard(jobs: Job[], partsOrders: PartsOrder[], purchaseOrders: PurchaseOrder[], members: Person[], nonBillable: { userId: string; day: string; hours: number }[] = [], now = new Date()): { techs: TechHours[]; admins: TechHours[]; dispatchers: DeskCounts[]; todayKey: string } {
   const days = weekBars(now);
   const todayKey = dayKey(now);
   const weekKeys = new Set(days.map((day) => day.key));
@@ -115,6 +116,19 @@ export function hoursBoard(jobs: Job[], partsOrders: PartsOrder[], purchaseOrder
         purchaseOrders: purchaseOrders.filter((order) => lineCode(order.creatorInitials) === code).length,
       };
     });
+  const byUser = new Map<string, number>();
+  for (const entry of nonBillable) {
+    byUser.set(entry.userId, (byUser.get(entry.userId) ?? 0) + entry.hours);
+  }
+  for (const list of [techs, admins]) {
+    for (const person of list) {
+      const extra = byUser.get(person.userId) ?? 0;
+      person.nonBillable = round1(extra);
+      person.today += extra;
+      person.week += extra;
+      person.total += extra;
+    }
+  }
   return { techs, admins, dispatchers, todayKey };
 }
 
@@ -132,10 +146,11 @@ export type TechDay = {
   name: string;
   code: string;
   hours: number;
+  nonBillable: number;
   lines: DayLine[];
 };
 
-export function hoursOnDay(jobs: Job[], members: Person[], day: string): TechDay[] {
+export function hoursOnDay(jobs: Job[], members: Person[], day: string, nonBillable: { userId: string; day: string; hours: number; description: string }[] = []): TechDay[] {
   return members
     .filter((member) => (member.role === "tech" || member.role === "owner") && lineCode(member.shortCode))
     .map((member) => {
@@ -158,11 +173,23 @@ export function hoursOnDay(jobs: Job[], members: Person[], day: string): TechDay
           });
         }
       }
+      const extras = nonBillable.filter((entry) => entry.userId === member.userId && entry.day === day);
+      for (const entry of extras) {
+        lines.push({
+          jobId: "",
+          number: 0,
+          initials: "",
+          company: "Non-billable",
+          hours: entry.hours,
+          description: entry.description,
+        });
+      }
       return {
         userId: member.userId,
         name: member.name || code,
         code,
         hours: round1(lines.reduce((sum, line) => sum + line.hours, 0)),
+        nonBillable: round1(extras.reduce((sum, entry) => sum + entry.hours, 0)),
         lines,
       };
     });

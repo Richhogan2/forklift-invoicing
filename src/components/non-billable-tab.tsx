@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { useShop } from "@/lib/shop/store";
 
 export function NonBillableTab() {
@@ -6,13 +7,14 @@ export function NonBillableTab() {
   const [hours, setHours] = useState(0);
   const [note, setNote] = useState("");
   const add = useShop((state) => state.addNonBillable);
+  const navigate = useNavigate();
 
   function submit() {
     if (hours <= 0 || !note.trim()) return;
     if (!window.confirm("This cannot be edited later. Are you sure the hours and description are correct?")) return;
-    void add(day, hours, note);
-    setHours(0);
-    setNote("");
+    void add(day, hours, note).then(() => {
+      void navigate({ to: "/", search: { tab: null, order: null, list: null } });
+    });
   }
 
   return (

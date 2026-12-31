@@ -99,15 +99,16 @@ export function HoursDesk() {
   const shortCode = useShop((state) => state.shortCode);
   const userName = useShop((state) => state.userName);
   const jobs = useShop((state) => state.jobs);
+  const nonBillable = useShop((state) => state.nonBillable);
   const partsOrders = useShop((state) => state.partsOrders);
   const purchaseOrders = useShop((state) => state.purchaseOrders);
   const members = useShop((state) => state.members);
   const people = members.length > 0 ? members : [{ userId, name: userName, role, email: "", shortCode }];
-  const board = hoursBoard(jobs, partsOrders, purchaseOrders, people);
+  const board = hoursBoard(jobs, partsOrders, purchaseOrders, people, nonBillable);
   const mineTech = board.techs.find((person) => person.userId === userId) ?? board.admins.find((person) => person.userId === userId);
   const mineDesk = board.dispatchers.find((person) => person.userId === userId);
   const [day, setDay] = useState(board.todayKey);
-  const looked = hoursOnDay(jobs, people, day);
+  const looked = hoursOnDay(jobs, people, day, nonBillable);
   const dayLabel = new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 
   if (role === "tech") {

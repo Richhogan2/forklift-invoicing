@@ -2348,25 +2348,21 @@ export const saveNonBillable = createServerFn({ method: "POST" })
 export const listNonBillable = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
-    try {
-      const shopId = await requireShop(context.userId);
-      const sql = await getSql();
-      const rows = await sql<{ id: string; user_id: string; day: string; hours: number; description: string; created_at: string }>`
-        select id, user_id, day, hours, description, created_at
-        from non_billable
-        where shop_id = ${shopId}
-        order by day desc, created_at desc
-        limit 500
-      `;
-      return rows.map((row) => ({
-        id: row.id,
-        userId: row.user_id,
-        day: row.day,
-        hours: Number(row.hours),
-        description: row.description,
-        createdAt: row.created_at,
-      }));
-    } catch {
-      return [];
-    }
+    const shopId = await requireShop(context.userId);
+    const sql = await getSql();
+    const rows = await sql<{ id: string; user_id: string; day: string; hours: number; description: string; created_at: string }>`
+      select id, user_id, day, hours, description, created_at
+      from non_billable
+      where shop_id = ${shopId}
+      order by day desc, created_at desc
+      limit 500
+    `;
+    return rows.map((row) => ({
+      id: row.id,
+      userId: row.user_id,
+      day: row.day,
+      hours: Number(row.hours),
+      description: row.description,
+      createdAt: row.created_at,
+    }));
   });

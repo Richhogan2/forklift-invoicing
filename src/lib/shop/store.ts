@@ -702,7 +702,7 @@ export const useShop = create<ShopState>((set, get) => ({
         const list = await listNonBillableFn();
         if (Array.isArray(list)) set({ nonBillable: list });
       } catch (e) {
-        console.warn("non-billable load skipped", e);
+        console.error("non-billable load failed", e);
       }
       if (get().userId && board.shop) {
         await writeCache({

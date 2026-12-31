@@ -99,6 +99,10 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
   const shop = settings.shopName.trim();
 
   const current = job;
+  async function commitEdits() {
+    await useShop.getState().flushEdits();
+  }
+
   async function sign() {
     if (!signature) {
       setSignError("Sign in the box.");
@@ -109,6 +113,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
       return;
     }
     setSignError("");
+    await commitEdits();
     const saved = await completeJob(current.id, signature, signerName);
     if (!saved) setSignError("Could not save the signature.");
     else void navigate({ to: "/", search: { tab: null, order: null, list: null } });
@@ -119,7 +124,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
     setSaving(true);
     try {
       if (!started) setIntakeStatus(current.id, "pending");
-      await useShop.getState().flushEdits();
+      await commitEdits();
       void navigate({ to: "/", search: { tab: null, order: null, list: null } });
     } catch (error) {
       useShop.setState({ error: error instanceof Error ? error.message : "Could not save." });
@@ -132,6 +137,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
     setLinking(true);
     setLinkError("");
     try {
+      await commitEdits();
       await assignJob(current.id, personId);
       void navigate({ to: "/", search: { tab: null, order: null, list: null } });
     } catch (err) {
@@ -597,7 +603,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
                 Sign
               </Button>
             </section>
-            <Button variant="secondary" className="w-full" onClick={() => setCustomerView(false)}>
+            <Button variant="secondary" className="w-full" onClick={() => void commitEdits().then(() => setCustomerView(false))}>
               Back to editing
             </Button>
           </>
@@ -609,12 +615,12 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
           </Button>
         ) : null}
         {!started ? (
-          <Button className="w-full" onClick={() => startJob(job.id)}>
+          <Button className="w-full" onClick={() => void commitEdits().then(() => startJob(job.id))}>
             Start job
           </Button>
         ) : null}
         {started && !locked && !job.signature ? (
-          <Button className="w-full" onClick={() => setCustomerView(true)}>
+          <Button className="w-full" onClick={() => void commitEdits().then(() => setCustomerView(true))}>
             Show customer
           </Button>
         ) : null}
@@ -628,7 +634,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
             ) : editor ? (
               <>
                 <p className="mt-1 text-sm text-muted">The customer has signed. Close it when the prices look right.</p>
-                <Button className="mt-3 w-full" onClick={() => closeJob(job.id)}>
+                <Button className="mt-3 w-full" onClick={() => void commitEdits().then(() => closeJob(job.id))}>
                   Close invoice
                 </Button>
               </>
@@ -646,9 +652,12 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
           variant="secondary"
           className="w-full"
           onClick={() => {
-            const text = invoicePlainText(job, settings);
-            if (navigator.share) void navigator.share({ title: invoiceLabel(job.number, job.creatorInitials), text }).catch(() => undefined);
-            else void navigator.clipboard.writeText(text);
+            void commitEdits().then(() => {
+              const latest = useShop.getState().jobs.find((item) => item.id === job.id) ?? job;
+              const text = invoicePlainText(latest, useShop.getState().settings);
+              if (navigator.share) void navigator.share({ title: invoiceLabel(latest.number, latest.creatorInitials), text }).catch(() => undefined);
+              else void navigator.clipboard.writeText(text);
+            });
           }}
         >
           Share invoice text

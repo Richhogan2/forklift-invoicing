@@ -188,10 +188,14 @@ function closedJob(status: string): boolean {
   return status === "completed" || status === "void";
 }
 
-function schedule(key: string, fn: () => Promise<void>) {
+function schedule(key: string, fn: () => Promise<void>, delay = 400) {
   pendingSaves.set(key, fn);
   const existing = timers.get(key);
   if (existing) clearTimeout(existing);
+  if (delay < 0) {
+    timers.delete(key);
+    return;
+  }
   timers.set(
     key,
     setTimeout(() => {
@@ -200,7 +204,7 @@ function schedule(key: string, fn: () => Promise<void>) {
       void fn().catch((error) => {
         if (!isOfflineError(error)) useShop.setState({ error: message(error) });
       });
-    }, 400),
+    }, delay),
   );
 }
 
@@ -209,7 +213,7 @@ async function flushPending() {
   for (const timer of timers.values()) clearTimeout(timer);
   timers.clear();
   pendingSaves.clear();
-  await Promise.all(fns.map((fn) => fn()));
+  for (const fn of fns) await fn();
 }
 
 function applyBoard(board: ShopBoard): Pick<ShopState, "ready" | "shopId" | "role" | "shortCode" | "members" | "inviteCode" | "settings" | "jobs" | "purchaseOrders" | "companies" | "partsOrders" | "decisions" | "error"> {
@@ -1037,7 +1041,7 @@ export const useShop = create<ShopState>((set, get) => ({
         await queueOp({ id: crypto.randomUUID(), kind: "notes", jobId: id, workNotes: job.workNotes, base });
         await flushFieldQueue();
         await persistLocal();
-      });
+      }, -1);
     }
     if (restKeys.length === 0 || !online) return;
     schedule(`job:${id}`, async () => {
@@ -1077,7 +1081,7 @@ export const useShop = create<ShopState>((set, get) => ({
       } catch (error) {
         set({ error: message(error) });
       }
-    });
+    }, -1);
   },
 
   setIntakeStatus: (id, status) => {
@@ -1133,7 +1137,11 @@ export const useShop = create<ShopState>((set, get) => ({
       saveDemoFromState();
       return;
     }
-    void queueOp({ id: crypto.randomUUID(), kind: "labor-add", jobId: id, lineId }).then(() => flushFieldQueue()).then(() => persistLocal());
+    schedule(`labor-add:${lineId}`, async () => {
+      await queueOp({ id: crypto.randomUUID(), kind: "labor-add", jobId: id, lineId });
+      await flushFieldQueue();
+      await persistLocal();
+    }, -1);
   },
 
   addPart: (id) => {
@@ -1150,7 +1158,11 @@ export const useShop = create<ShopState>((set, get) => ({
       saveDemoFromState();
       return;
     }
-    void queueOp({ id: crypto.randomUUID(), kind: "part-add", jobId: id, lineId }).then(() => flushFieldQueue()).then(() => persistLocal());
+    schedule(`part-add:${lineId}`, async () => {
+      await queueOp({ id: crypto.randomUUID(), kind: "part-add", jobId: id, lineId });
+      await flushFieldQueue();
+      await persistLocal();
+    }, -1);
   },
 
   updateLabor: (jobId, lineId, patch) => {
@@ -1183,7 +1195,7 @@ export const useShop = create<ShopState>((set, get) => ({
       await queueOp({ id: crypto.randomUUID(), kind: "labor-save", jobId, lineId, line, base });
       await flushFieldQueue();
       await persistLocal();
-    });
+    }, -1);
   },
 
   updatePart: (jobId, lineId, patch) => {
@@ -1216,10 +1228,12 @@ export const useShop = create<ShopState>((set, get) => ({
       await queueOp({ id: crypto.randomUUID(), kind: "part-save", jobId, lineId, line, base });
       await flushFieldQueue();
       await persistLocal();
-    });
+    }, -1);
   },
 
   removeLabor: (jobId, lineId) => {
+    const unsentAdd = pendingSaves.has(`labor-add:${lineId}`);
+    pendingSaves.delete(`labor-add:${lineId}`);
     const timer = timers.get(`labor:${lineId}`);
     if (timer) clearTimeout(timer);
     timers.delete(`labor:${lineId}`);
@@ -1232,12 +1246,17 @@ export const useShop = create<ShopState>((set, get) => ({
       saveDemoFromState();
       return;
     }
-    void queueOp({ id: crypto.randomUUID(), kind: "labor-remove", jobId, lineId, base: laborBases.get(lineId) ?? previous })
-      .then(() => flushFieldQueue())
-      .then(() => persistLocal());
+    if (unsentAdd) return;
+    schedule(`labor-remove:${lineId}`, async () => {
+      await queueOp({ id: crypto.randomUUID(), kind: "labor-remove", jobId, lineId, base: laborBases.get(lineId) ?? previous });
+      await flushFieldQueue();
+      await persistLocal();
+    }, -1);
   },
 
   removePart: (jobId, lineId) => {
+    const unsentAdd = pendingSaves.has(`part-add:${lineId}`);
+    pendingSaves.delete(`part-add:${lineId}`);
     const timer = timers.get(`part:${lineId}`);
     if (timer) clearTimeout(timer);
     timers.delete(`part:${lineId}`);
@@ -1250,9 +1269,12 @@ export const useShop = create<ShopState>((set, get) => ({
       saveDemoFromState();
       return;
     }
-    void queueOp({ id: crypto.randomUUID(), kind: "part-remove", jobId, lineId, base: partBases.get(lineId) ?? previous })
-      .then(() => flushFieldQueue())
-      .then(() => persistLocal());
+    if (unsentAdd) return;
+    schedule(`part-remove:${lineId}`, async () => {
+      await queueOp({ id: crypto.randomUUID(), kind: "part-remove", jobId, lineId, base: partBases.get(lineId) ?? previous });
+      await flushFieldQueue();
+      await persistLocal();
+    }, -1);
   },
 
   completeJob: async (id, signature, signerName) => {
@@ -1277,7 +1299,7 @@ export const useShop = create<ShopState>((set, get) => ({
     }
     await queueOp({ id: crypto.randomUUID(), kind: "signature", jobId: id, signature, signerName: signerName.trim() });
     try {
-      await flushFieldQueue();
+      await flushFieldQueue(true);
     } catch (error) {
       if (!isOfflineError(error)) set({ error: message(error) });
     }

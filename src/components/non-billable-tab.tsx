@@ -21,10 +21,10 @@ export function NonBillableTab() {
     <div className="mt-5">
       <p className="text-sm text-muted">Time not billed to a work order. After you save, only an administrator can change it.</p>
       <div className="mt-4 grid gap-3">
-        <label className="block text-sm">
-          <span className="mb-1 block text-ink">Day</span>
-          <input type="date" value={day} onChange={(e) => setDay(e.target.value)} className="min-h-11 w-full rounded-sm border border-line bg-surface px-3 text-base text-ink" />
-        </label>
+        <p className="text-sm">
+          <span className="block text-muted">Day</span>
+          <span className="mt-1 block text-base text-ink">{new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</span>
+        </p>
         <label className="block text-sm">
           <span className="mb-1 block text-ink">Hours</span>
           <input type="number" min="0" step="0.5" value={hours || ""} onChange={(e) => setHours(Number(e.target.value) || 0)} className="min-h-11 w-full rounded-sm border border-line bg-surface px-3 text-base text-ink" />

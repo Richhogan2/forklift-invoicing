@@ -60,6 +60,7 @@ const TAB_ICONS: Record<HomeTab, LucideIcon> = {
   "service-area": MapPin,
   "customer-map": Map,
   "create-wo": ClipboardPlus,
+  "non-billable": Clock,
   "find-wo": ClipboardList,
   "create-po": FilePlus2,
   "find-po": FileSearch,
@@ -198,6 +199,15 @@ export function DeskHome({ tab, order, list }: { tab: HomeTab | null; order: str
       >
         <ClipboardPlus className="size-5" aria-hidden />
         Create work order
+      </button>
+
+      <button
+        type="button"
+        className="press mt-2 flex min-h-14 w-full items-center justify-center gap-2 rounded-lg border border-line bg-surface px-4 text-base font-medium text-ink"
+        onClick={() => openTab("non-billable")}
+      >
+        <Clock className="size-5" aria-hidden />
+        Non-billable hours
       </button>
 
       <div className="mt-5 grid gap-5">

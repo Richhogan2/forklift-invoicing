@@ -441,14 +441,337 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
           </section>
         ) : null}
 
-        {/* Rest of the file continues - truncated for this call, full file was prepared locally */}
+        {started ? (
+          <section className="mt-5 border-t border-line pt-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg font-medium">Parts</h2>
+              {!summary ? (
+                <button type="button" className="no-print min-h-11 text-sm font-medium text-ink" onClick={() => addPart(job.id)}>
+                  Add part
+                </button>
+              ) : null}
+            </div>
+            {job.parts.length === 0 ? <p className="mt-2 text-sm text-muted">No parts yet.</p> : null}
+            <div className="mt-2 grid gap-3">
+              {job.parts.map((line) => {
+                const blankPrice = !line.noCharge && line.price <= 0 && (line.description.trim() || line.partNumber.trim());
+                return (
+                  <div key={line.id} className={`grid gap-2 rounded-lg p-2 ${blankPrice && !customerView ? "needs-price bg-check" : ""}`}>
+                    {summary ? (
+                      <p className="flex min-w-0 items-baseline justify-between gap-2 text-sm text-ink">
+                        <span className="min-w-0 wrap-anywhere">
+                          {[line.partNumber.trim(), line.description.trim()].filter(Boolean).join(" ") || "Part"} — {line.qty}
+                          {customerView ? "" : line.noCharge ? " — No charge" : ` × ${money(line.price)} — ${money(partAmount(line))} before tax${line.taxable === false ? "" : ` · ${money(partWithTax(line, taxRate))} with tax`}`}
+                        </span>
+                        {customerView ? null : <AddedBy code={line.addedBy} />}
+                      </p>
+                    ) : (
+                      <>
+                        <div className="flex items-center gap-2">
+                          <TextInput className="min-w-0 flex-1" aria-label="Part number" placeholder="Part number" value={line.partNumber} onChange={(event) => updatePart(job.id, line.id, { partNumber: event.target.value })} />
+                          <AddedBy code={line.addedBy} />
+                        </div>
+                        <TextInput aria-label="Part description" placeholder="Part description" value={line.description} onChange={(event) => updatePart(job.id, line.id, { description: event.target.value })} />
+                        <div className={`grid gap-2 ${editor ? "grid-cols-[1fr_1fr_auto]" : "grid-cols-[1fr_auto]"}`}>
+                          <NumberField label="Quantity" value={line.qty} onCommit={(qty) => updatePart(job.id, line.id, { qty })} />
+                          {editor ? <NumberField label="Price" value={line.price} required={Boolean(blankPrice)} onCommit={(price) => updatePart(job.id, line.id, { price, noCharge: false })} /> : null}
+                          <button type="button" className="no-print inline-flex min-h-11 items-center text-muted" aria-label="Remove part" onClick={() => removePart(job.id, line.id)}>
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                        {editor ? (
+                          <button
+                            type="button"
+                            aria-pressed={line.noCharge === true}
+                            className="min-h-11 self-start text-sm font-medium text-ink"
+                            onClick={() => updatePart(job.id, line.id, { noCharge: !line.noCharge, price: line.noCharge ? line.price : 0 })}
+                          >
+                            {line.noCharge ? "Remove no charge" : "No charge"}
+                          </button>
+                        ) : null}
+                        {!line.noCharge ? (
+                          <label className="inline-flex min-h-11 items-center gap-2 text-sm text-ink">
+                            <input
+                              type="checkbox"
+                              className="size-4"
+                              checked={line.taxable !== false}
+                              onChange={(event) => updatePart(job.id, line.id, { taxable: event.target.checked })}
+                            />
+                            Tax {taxRate}%
+                          </label>
+                        ) : null}
+                        {!line.noCharge && (line.price > 0 || line.description.trim() || line.partNumber.trim()) ? (
+                          <p className="text-sm text-muted">
+                            {money(partAmount(line))} before tax
+                            {line.taxable === false ? " · tax off" : ` · ${money(partWithTax(line, taxRate))} with tax`}
+                          </p>
+                        ) : null}
+                        {!editor && (line.noCharge || blankPrice) ? <p className="text-sm text-muted">{line.noCharge ? "No charge" : "No price yet"}</p> : null}
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
+
+        {started ? (
+          <section className="mt-5 border-t border-line pt-4 text-sm">
+            {job.workNotes.trim() || !summary ? (
+              <div className="mt-3">
+                {summary ? (
+                  job.workNotes.trim() ? (
+                    <>
+                      <p className="font-medium text-ink">Work performed</p>
+                      <p className="whitespace-pre-wrap wrap-anywhere text-ink">{job.workNotes}</p>
+                    </>
+                  ) : null
+                ) : (
+                  <Field label="Work performed">
+                    <TextArea value={job.workNotes} onChange={(event) => updateJob(job.id, { workNotes: event.target.value })} />
+                  </Field>
+                )}
+              </div>
+            ) : null}
+            {job.orderType === "pm" && job.pmPlan ? (
+              <PmList
+                plan={job.pmPlan}
+                checks={job.pmChecks[job.pmPlan] ?? {}}
+                locked={summary}
+                onChange={(item, next) =>
+                  updateJob(job.id, {
+                    pmChecks: {
+                      ...job.pmChecks,
+                      [job.pmPlan!]: { ...(job.pmChecks[job.pmPlan!] ?? {}), [item]: next },
+                    },
+                  })
+                }
+              />
+            ) : null}
+            {customerView ? null : (
+            <div className="mt-4 grid gap-1 text-right">
+              <p>Labor {money(bill.labor)}</p>
+              {bill.pm > 0 ? <p>PM {money(bill.pm)}</p> : null}
+              <p>Parts {money(bill.parts)}</p>
+              <p>Parts tax {money(bill.tax)}</p>
+              <p className="text-base font-medium text-ink">Total {money(bill.total)}</p>
+            </div>
+            )}
+          </section>
+        ) : null}
+
+        {job.signature ? (
+          <section className="mt-5 border-t border-line pt-4">
+            {job.signature?.startsWith("data:image/") ? (
+              <img src={job.signature} alt="Customer signature" className="h-24 w-full object-contain" />
+            ) : null}
+            {job.signerName.trim() ? <p className="text-sm text-ink">Signed by {job.signerName}</p> : null}
+            {job.signedAt ? <p className="text-sm text-muted">{timeLabel(job.signedAt)}</p> : null}
+            {!locked && needsPrice && !customerView ? <p className="mt-2 text-sm text-muted">Signed. Waiting on part prices before this can close.</p> : null}
+          </section>
+        ) : null}
       </article>
+
+      <div className="no-print mt-4 grid gap-3">
+        {editor && !customerView && (job.status === "new" || job.status === "pending") && members.length > 0 ? (
+          <section className="rounded-xl border border-line bg-surface p-4">
+            <h2 className="text-lg font-medium text-ink">Link to</h2>
+            <p className="mt-1 text-sm text-muted">
+              Choose a person. This work order stays {job.status === "new" ? "new" : "pending"}.
+            </p>
+            <div className="mt-3 grid gap-2">
+              {members.map((member) => (
+                <button
+                  key={member.userId}
+                  type="button"
+                  disabled={linking}
+                  aria-pressed={job.assignedUserId === member.userId}
+                  onClick={() => void linkPerson(member.userId)}
+                  className={
+                    job.assignedUserId === member.userId
+                      ? "min-h-11 rounded-sm border border-accent bg-accent px-3 text-left text-sm font-medium text-accent-fg"
+                      : "min-h-11 rounded-sm border border-line bg-surface px-3 text-left text-sm font-medium text-ink"
+                  }
+                >
+                  {member.name || member.shortCode}
+                  {member.shortCode ? ` · ${member.shortCode}` : ""}
+                </button>
+              ))}
+            </div>
+            {linkError ? <p className="mt-2 text-sm text-danger">{linkError}</p> : null}
+          </section>
+        ) : null}
+        {customerView ? (
+          <>
+            {!locked ? (
+              <Button className="w-full" disabled={saving} onClick={() => void saveForLater()}>
+                {saving ? "Saving" : "Save"}
+              </Button>
+            ) : null}
+            <section className="rounded-xl border border-line bg-surface p-4">
+              <h2 className="text-lg font-medium text-ink">Signature</h2>
+              <p className="mt-1 text-sm text-muted">Review the work above, then sign.</p>
+              <div className="mt-3">
+                <SignaturePad onChange={setSignature} />
+              </div>
+              <div className="mt-3">
+                <Field label="Name of person signing" required>
+                  <TextInput value={signerName} required onChange={(event) => setSignerName(event.target.value)} />
+                </Field>
+              </div>
+              {signError ? <p className="mt-2 text-sm text-danger">{signError}</p> : null}
+              <Button className="mt-3 w-full" onClick={() => void sign()}>
+                Sign
+              </Button>
+            </section>
+            <Button variant="secondary" className="w-full" onClick={() => void commitEdits().then(() => setCustomerView(false))}>
+              Back to editing
+            </Button>
+          </>
+        ) : (
+          <>
+        {!locked ? (
+          <Button className="w-full" disabled={saving} onClick={() => void saveForLater()}>
+            {saving ? "Saving" : "Save"}
+          </Button>
+        ) : null}
+        {!started ? (
+          <Button className="w-full" onClick={() => void commitEdits().then(() => startJob(job.id))}>
+            Start job
+          </Button>
+        ) : null}
+        {started && !locked && !job.signature ? (
+          <Button className="w-full" onClick={() => void commitEdits().then(() => setCustomerView(true))}>
+            Show customer
+          </Button>
+        ) : null}
+        {started && !locked && job.signature ? (
+          <section className="rounded-xl border border-line bg-surface p-4">
+            <h2 className="text-lg font-medium text-ink">Close invoice</h2>
+            {needsPrice ? (
+              <p className="mt-1 text-sm text-muted">
+                {editor ? "A part still needs a price. Add the prices, then close this." : "A part still needs a price. The office adds the prices and closes this."}
+              </p>
+            ) : editor ? (
+              <>
+                <p className="mt-1 text-sm text-muted">The customer has signed. Close it when the prices look right.</p>
+                <Button className="mt-3 w-full" onClick={() => void commitEdits().then(() => closeJob(job.id))}>
+                  Close invoice
+                </Button>
+              </>
+            ) : (
+              <p className="mt-1 text-sm text-muted">The customer has signed. The office closes this invoice.</p>
+            )}
+          </section>
+        ) : null}
+        {job.status === "completed" && editor ? (
+          <Button variant="secondary" className="w-full" onClick={() => reopenJob(job.id)}>
+            Reopen
+          </Button>
+        ) : null}
+        <Button
+          variant="secondary"
+          className="w-full"
+          onClick={() => {
+            void commitEdits().then(() => {
+              const latest = useShop.getState().jobs.find((item) => item.id === job.id) ?? job;
+              const text = invoicePlainText(latest, useShop.getState().settings);
+              if (navigator.share) void navigator.share({ title: invoiceLabel(latest.number, latest.creatorInitials), text }).catch(() => undefined);
+              else void navigator.clipboard.writeText(text);
+            });
+          }}
+        >
+          Share invoice text
+        </Button>
+        {editor && job.status !== "void" ? (
+        <Button
+          variant="ghost"
+          className="w-full text-danger"
+          onClick={() => {
+            if (job.status === "completed") {
+              if (!window.confirm(voidConfirmText(Boolean(job.qbSentAt)))) return;
+              voidJob(job.id);
+              return;
+            }
+            if (!window.confirm("Delete this work order?")) return;
+            deleteJob(job.id);
+            void navigate({ to: "/", search: { tab: from, order: null, list: null } });
+          }}
+        >
+          {job.status === "completed" ? "Void invoice" : "Delete work order"}
+        </Button>
+        ) : null}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PmList({
+  plan,
+  checks,
+  locked,
+  onChange,
+}: {
+  plan: PmPlan;
+  checks: Record<string, PmCheck>;
+  locked: boolean;
+  onChange: (item: string, next: PmCheck) => void;
+}) {
+  return (
+    <div className="mt-4 grid gap-3">
+      {PM_LISTS[plan].map((item) => {
+        const check = checks[item] ?? { status: null, note: "" };
+        return (
+          <div key={item} className="rounded-lg border border-line p-3">
+            <p className="text-sm font-medium text-ink">{item}</p>
+            {locked ? (
+              <p className="mt-1 text-sm text-muted">
+                {PM_CHECK_OPTIONS.find((option) => option.id === check.status)?.label ?? "Not marked"}
+                {check.note ? ` · ${check.note}` : ""}
+              </p>
+            ) : (
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                {PM_CHECK_OPTIONS.map((option) => (
+                  <label key={option.id} className="inline-flex min-h-11 items-center gap-2 text-sm text-ink">
+                    <input
+                      type="checkbox"
+                      checked={check.status === option.id}
+                      onChange={() =>
+                        onChange(item, {
+                          status: check.status === option.id ? null : (option.id as PmCheckStatus),
+                          note: check.note,
+                        })
+                      }
+                    />
+                    {option.label}
+                  </label>
+                ))}
+                <input
+                  value={check.note}
+                  placeholder="Note"
+                  maxLength={160}
+                  aria-label={`${item} note`}
+                  onChange={(event) => onChange(item, { status: check.status, note: event.target.value })}
+                  className="min-h-11 min-w-28 flex-1 rounded-sm border border-line bg-surface px-3 text-base text-ink"
+                />
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
 
 function AddedBy({ code }: { code: string }) {
-  const short = lineCode(code);
-  if (!short) return null;
-  return <span className="text-xs text-muted">{short}</span>;
+  const who = lineCode(code);
+  if (!who) return null;
+  return (
+    <span title={`Added by ${who}`} className="shrink-0 rounded-sm bg-bg px-1.5 py-0.5 text-xs font-medium tracking-wide text-muted">
+      {who}
+    </span>
+  );
 }

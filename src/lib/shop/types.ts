@@ -278,6 +278,7 @@ export type NewCompanyInput = Omit<Company, "id" | "createdAt">;
 
 export type HomeTab =
   | "create-wo"
+  | "non-billable"
   | "create-po"
   | "create-company"
   | "create-parts"
@@ -301,6 +302,7 @@ export const HOME_TABS: { id: HomeTab; label: string }[] = [
   { id: "service-area", label: "Service area" },
   { id: "customer-map", label: "Customer map" },
   { id: "create-wo", label: "Create Work Order" },
+  { id: "non-billable", label: "Non-billable hours" },
   { id: "find-wo", label: "Find Work Orders" },
   { id: "create-po", label: "Create PO" },
   { id: "find-po", label: "Find PO" },
@@ -316,7 +318,7 @@ export const HOME_TABS: { id: HomeTab; label: string }[] = [
 export const HOME_SECTIONS: { label: string; tabs: HomeTab[] }[] = [
   { label: "Dashboard", tabs: ["dashboard"] },
   { label: "Company and truck", tabs: ["create-company", "find-company", "find-truck", "service-area", "customer-map"] },
-  { label: "Work orders", tabs: ["create-wo", "find-wo", "create-po", "find-po"] },
+  { label: "Work orders", tabs: ["create-wo", "non-billable", "find-wo", "create-po", "find-po"] },
   { label: "Parts", tabs: ["create-parts", "find-parts"] },
   { label: "QuickBooks", tabs: ["send-qb"] },
   { label: "Books", tabs: ["financials", "decisions"] },

@@ -4,7 +4,7 @@ import type { Job, PartsOrder, PurchaseOrder } from "./types.ts";
 export const DAY_GOAL = 8;
 export const WEEK_GOAL = 40;
 
-export type DayBar = { key: string; label: string; hours: number };
+export type DayBar = { key: string; label: string; hours: number; billed: number; warranty: number; afterHours: number; nonBillable: number };
 
 export type TechHours = {
   userId: string;
@@ -48,7 +48,7 @@ export function weekBars(now: Date): DayBar[] {
   return LABELS.map((label, index) => {
     const date = new Date(start);
     date.setDate(start.getDate() + index);
-    return { key: dayKey(date), label, hours: 0 };
+    return { key: dayKey(date), label, hours: 0, billed: 0, warranty: 0, afterHours: 0, nonBillable: 0 };
   });
 }
 
@@ -58,7 +58,7 @@ function round1(value: number): number {
 
 function laborHoursFor(member: Person, jobs: Job[], days: DayBar[], todayKey: string, weekKeys: Set<string>): TechHours {
   const code = lineCode(member.shortCode);
-  const bars = days.map((day) => ({ ...day, hours: 0 }));
+  const bars = days.map((day) => ({ ...day, hours: 0, billed: 0, warranty: 0, afterHours: 0, nonBillable: 0 }));
   let total = 0;
   let warranty = 0;
   let afterHours = 0;
@@ -74,7 +74,12 @@ function laborHoursFor(member: Person, jobs: Job[], days: DayBar[], todayKey: st
       if (line.afterHours) afterHours += line.hours;
       const key = dayKey(date);
       const bar = bars.find((item) => item.key === key);
-      if (bar && weekKeys.has(key)) bar.hours = round1(bar.hours + line.hours);
+      if (bar && weekKeys.has(key)) {
+        bar.hours = round1(bar.hours + line.hours);
+        if (line.warranty) bar.warranty = round1(bar.warranty + line.hours);
+        else if (line.afterHours) bar.afterHours = round1(bar.afterHours + line.hours);
+        else bar.billed = round1(bar.billed + line.hours);
+      }
     }
   }
   return {
@@ -116,17 +121,22 @@ export function hoursBoard(jobs: Job[], partsOrders: PartsOrder[], purchaseOrder
         purchaseOrders: purchaseOrders.filter((order) => lineCode(order.creatorInitials) === code).length,
       };
     });
-  const byUser = new Map<string, number>();
-  for (const entry of nonBillable) {
-    byUser.set(entry.userId, (byUser.get(entry.userId) ?? 0) + entry.hours);
-  }
   for (const list of [techs, admins]) {
     for (const person of list) {
-      const extra = byUser.get(person.userId) ?? 0;
+      const mine = nonBillable.filter((entry) => entry.userId === person.userId);
+      let extra = 0;
+      for (const entry of mine) {
+        extra += entry.hours;
+        const bar = person.days.find((day) => day.key === entry.day);
+        if (bar) {
+          bar.nonBillable = round1(bar.nonBillable + entry.hours);
+          bar.hours = round1(bar.hours + entry.hours);
+        }
+      }
       person.nonBillable = round1(extra);
-      person.today += extra;
-      person.week += extra;
-      person.total += extra;
+      person.today = round1((person.days.find((day) => day.key === todayKey)?.hours ?? 0));
+      person.week = round1(person.days.reduce((sum, day) => sum + day.hours, 0));
+      person.total = round1(person.total + extra);
     }
   }
   return { techs, admins, dispatchers, todayKey };

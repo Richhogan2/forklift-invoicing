@@ -11,16 +11,24 @@ function DayStrip({ days, todayKey }: { days: DayBar[]; todayKey: string }) {
   return (
     <div className="mt-4 grid grid-cols-7 gap-1">
       {days.map((day) => {
-        const fill = Math.min(100, (day.hours / DAY_GOAL) * 100);
-        const met = day.hours >= DAY_GOAL;
+        const total = day.hours;
         const today = day.key === todayKey;
+        const segments = [
+          { hours: day.billed, color: "bg-accent" },
+          { hours: day.warranty, color: "bg-amber-500" },
+          { hours: day.afterHours, color: "bg-violet-500" },
+          { hours: day.nonBillable, color: "bg-emerald-500" },
+        ].filter((seg) => seg.hours > 0);
         return (
           <div key={day.key} className="text-center">
-            <div className={`mx-auto flex h-16 w-3 items-end overflow-hidden rounded-sm bg-bg ${today ? "ring-2 ring-accent" : ""}`}>
-              <div className={`w-full ${met ? "bg-done" : "bg-accent"}`} style={{ height: `${day.hours > 0 ? Math.max(fill, 8) : 0}%` }} />
+            <div className={`mx-auto flex h-16 w-3 flex-col-reverse items-stretch overflow-hidden rounded-sm bg-bg ${today ? "ring-2 ring-accent" : ""}`}>
+              {segments.map((seg, index) => (
+                <div key={index} className={`w-full ${seg.color}`} style={{ height: `${Math.min(100, (seg.hours / DAY_GOAL) * 100)}%` }} />
+              ))}
+              {total === 0 ? null : null}
             </div>
             <p className="mt-1 text-[10px] font-medium text-muted">{day.label}</p>
-            <p className="text-xs text-ink">{day.hours > 0 ? hoursLabel(day.hours) : ""}</p>
+            <p className="text-xs text-ink">{total > 0 ? hoursLabel(total) : ""}</p>
           </div>
         );
       })}
@@ -48,11 +56,13 @@ function TechCard({ person, todayKey, mine }: { person: TechHours; todayKey: str
         This week {hoursLabel(person.week)} / {WEEK_GOAL} hrs
         <span className="text-muted"> · {hoursLabel(person.total)} hrs on invoices</span>
       </p>
-      {(person.warranty > 0 || person.afterHours > 0) ? (
+      {(person.warranty > 0 || person.afterHours > 0 || person.nonBillable > 0) ? (
         <p className="mt-1 text-sm text-muted">
           {person.warranty > 0 ? `${hoursLabel(person.warranty)} warranty/free` : ""}
-          {person.warranty > 0 && person.afterHours > 0 ? " · " : ""}
+          {person.warranty > 0 && (person.afterHours > 0 || person.nonBillable > 0) ? " · " : ""}
           {person.afterHours > 0 ? `${hoursLabel(person.afterHours)} after hours` : ""}
+          {person.afterHours > 0 && person.nonBillable > 0 ? " · " : ""}
+          {person.nonBillable > 0 ? `${hoursLabel(person.nonBillable)} non-billable` : ""}
         </p>
       ) : null}
       <div className="mt-3 grid grid-cols-2 gap-2">

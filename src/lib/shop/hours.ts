@@ -149,6 +149,7 @@ export type DayLine = {
   company: string;
   hours: number;
   description: string;
+  nonBillableId?: string;
 };
 
 export type TechDay = {
@@ -160,7 +161,7 @@ export type TechDay = {
   lines: DayLine[];
 };
 
-export function hoursOnDay(jobs: Job[], members: Person[], day: string, nonBillable: { userId: string; day: string; hours: number; description: string }[] = []): TechDay[] {
+export function hoursOnDay(jobs: Job[], members: Person[], day: string, nonBillable: { id: string; userId: string; day: string; hours: number; description: string }[] = []): TechDay[] {
   return members
     .filter((member) => (member.role === "tech" || member.role === "owner") && lineCode(member.shortCode))
     .map((member) => {
@@ -192,6 +193,7 @@ export function hoursOnDay(jobs: Job[], members: Person[], day: string, nonBilla
           company: "Non-billable",
           hours: entry.hours,
           description: entry.description,
+          nonBillableId: entry.id,
         });
       }
       return {

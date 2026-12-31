@@ -103,8 +103,33 @@ function DeskCard({ person, mine }: { person: DeskCounts; mine?: boolean }) {
 }
 
 
+
+function EditNonBillable({ id, hours, description, onSave }: { id: string; hours: number; description: string; onSave: (hours: number, description: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [h, setH] = useState(hours);
+  const [note, setNote] = useState(description);
+  if (!open) {
+    return (
+      <button type="button" className="mt-1 text-xs font-medium text-accent" onClick={() => setOpen(true)}>
+        Edit
+      </button>
+    );
+  }
+  return (
+    <div className="mt-2 grid gap-2">
+      <input type="number" min="0" step="0.5" value={h || ""} onChange={(e) => setH(Number(e.target.value) || 0)} className="min-h-10 rounded-sm border border-line bg-surface px-2 text-sm" />
+      <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} className="rounded-sm border border-line bg-surface px-2 py-1 text-sm" />
+      <div className="flex gap-2">
+        <button type="button" className="min-h-9 rounded-sm bg-accent px-3 text-sm text-accent-fg" onClick={() => { onSave(h, note); setOpen(false); }}>Save</button>
+        <button type="button" className="min-h-9 rounded-sm border border-line px-3 text-sm" onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
 export function HoursDesk() {
   const role = useShop((state) => state.role);
+  const updateNonBillable = useShop((state) => state.updateNonBillable);
   const userId = useShop((state) => state.userId);
   const shortCode = useShop((state) => state.shortCode);
   const userName = useShop((state) => state.userName);
@@ -175,6 +200,14 @@ export function HoursDesk() {
                     {line.company ? <span className="text-muted"> · {line.company}</span> : null}
                     <span className="text-muted"> · {hoursLabel(line.hours)} hrs</span>
                     <span className="mt-1 block whitespace-pre-wrap text-muted">{line.description}</span>
+                    {role === "owner" && line.nonBillableId ? (
+                      <EditNonBillable
+                        id={line.nonBillableId}
+                        hours={line.hours}
+                        description={line.description}
+                        onSave={(hours, description) => void updateNonBillable(line.nonBillableId!, hours, description)}
+                      />
+                    ) : null}
                   </li>
                 ))}
               </ul>

@@ -44,6 +44,7 @@ import {
   resolveDecision as resolveDecisionFn,
   saveNonBillable as saveNonBillableFn,
   listNonBillable as listNonBillableFn,
+  updateNonBillable as updateNonBillableFn,
   type ShopBoard,
   type ShopMember,
   type ShopRole,
@@ -159,6 +160,7 @@ type ShopState = {
   clearSession: () => void;
   updateSettings: (patch: Partial<Omit<ShopSettings, "nextNumber" | "nextPo">>) => void;
   addNonBillable: (day: string, hours: number, description: string) => Promise<void>;
+  updateNonBillable: (id: string, hours: number, description: string) => Promise<void>;
   keepMine: (conflictId: string) => Promise<void>;
   useShopCopy: (conflictId: string) => Promise<void>;
 };
@@ -1628,6 +1630,24 @@ export const useShop = create<ShopState>((set, get) => ({
       return;
     }
     await saveNonBillableFn({ data: { day, hours, description } });
+    try {
+      const list = await listNonBillableFn();
+      set({ nonBillable: list });
+    } catch {}
+  },
+
+  updateNonBillable: async (id, hours, description) => {
+    if (isDemo()) {
+      set({
+        nonBillable: (get().nonBillable || []).map((entry) =>
+          entry.id === id ? { ...entry, hours, description: description.trim() } : entry
+        ),
+      });
+      saveDemoFromState();
+      return;
+    }
+    if (!needOnline()) return;
+    await updateNonBillableFn({ data: { id, hours, description } });
     try {
       const list = await listNonBillableFn();
       set({ nonBillable: list });

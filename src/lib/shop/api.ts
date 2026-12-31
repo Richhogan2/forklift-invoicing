@@ -2366,3 +2366,20 @@ export const listNonBillable = createServerFn({ method: "GET" })
       createdAt: row.created_at,
     }));
   });
+
+export const updateNonBillable = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { id: string; hours: number; description: string }) => data)
+  .handler(async ({ context, data }) => {
+    const shopId = await requireOwner(context.userId);
+    const sql = await getSql();
+    const hours = Math.max(0, Number(data.hours) || 0);
+    const description = String(data.description || "").trim().slice(0, 500);
+    if (!data.id || hours <= 0 || !description) throw new Error("Enter hours and a description.");
+    await sql`
+      update non_billable
+      set hours = ${hours}, description = ${description}
+      where id = ${data.id} and shop_id = ${shopId}
+    `;
+    return { ok: true };
+  });

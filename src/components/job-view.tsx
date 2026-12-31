@@ -5,12 +5,11 @@ import { ShopHeader } from "@/components/shop-header";
 import { SignaturePad } from "@/components/signature-pad";
 import { SyncStatus } from "@/components/sync-status";
 import { Button, Field, NumberField, TextArea, TextInput } from "@/components/ui";
-import { StateSelect } from "@/components/state-select";
 import { QbNoticeBanner } from "@/components/qb-notice";
 import { unpricedPartCount } from "@/lib/shop/books";
 import { techCanSeeJob } from "@/lib/shop/assign";
 import { invoicePlainText } from "@/lib/shop/export";
-import { invoiceLabel, jobPmAmount, laborAmount, money, partAmount, timeLabel, totals } from "@/lib/shop/money";
+import { invoiceLabel, jobPmAmount, laborAmount, money, partAmount, partWithTax, timeLabel, totals } from "@/lib/shop/money";
 import { lineCode } from "@/lib/shop/prefix";
 import { voidConfirmText, workOrderQbHash, workOrderQbNotice } from "@/lib/shop/qb-status";
 import { useShop } from "@/lib/shop/store";
@@ -91,7 +90,8 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
   const locked = job.status === "completed" || job.status === "void";
   const summary = locked || customerView;
   const started = !!job.startedAt;
-  const bill = totals(job);
+  const bill = totals({ ...job, taxPercent: job.status === "completed" || job.status === "void" ? job.taxPercent : settings.taxPercent });
+  const taxRate = job.status === "completed" || job.status === "void" ? job.taxPercent : settings.taxPercent;
   const needsPrice = unpricedPartCount(job.parts) > 0;
   const editor = role === "owner" || role === "dispatcher";
   const shop = settings.shopName.trim();
@@ -110,11 +110,6 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
     const saved = await completeJob(current.id, signature, signerName);
     if (!saved) setSignError("Could not save the signature.");
     else void navigate({ to: "/", search: { tab: null, order: null, list: null } });
-  }
-
-  function saveForLater() {
-    if (!started) setIntakeStatus(current.id, "pending");
-    void navigate({ to: "/", search: { tab: null, order: null, list: null } });
   }
 
   async function linkPerson(personId: string) {
@@ -241,21 +236,18 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
               <Field label="Company street address">
                 <TextInput value={job.street} onChange={(event) => updateJob(job.id, { street: event.target.value })} />
               </Field>
-              <Field label="Company city">
-                <TextInput value={job.city ?? ""} onChange={(event) => updateJob(job.id, { city: event.target.value })} />
-              </Field>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Company state">
-                  <StateSelect value={job.state} onChange={(state) => updateJob(job.id, { state })} />
+                  <TextInput value={job.state} onChange={(event) => updateJob(job.id, { state: event.target.value })} />
                 </Field>
                 <Field label="Company zipcode">
                   <TextInput value={job.zip} inputMode="numeric" onChange={(event) => updateJob(job.id, { zip: event.target.value })} />
                 </Field>
               </div>
-              <Field label="Approval personnel name">
+              <Field label="Contact personnel name">
                 <TextInput value={job.customerName} onChange={(event) => updateJob(job.id, { customerName: event.target.value })} />
               </Field>
-              <Field label="Approval personnel phone number">
+              <Field label="Contact personnel phone number">
                 <TextInput value={job.contactPhone} inputMode="tel" onChange={(event) => updateJob(job.id, { contactPhone: event.target.value })} />
               </Field>
               <Field label="Truck make">
@@ -294,8 +286,8 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
               {job.company.trim() ? <p className="text-base font-medium text-ink">{job.company}</p> : null}
               <p className="text-muted">{job.phone}</p>
               <p className="text-muted">{job.email}</p>
-              {[job.street, job.city, job.state, job.zip].some((part) => (part ?? "").trim()) ? (
-                <p className="text-muted">{[job.street, job.city, job.state, job.zip].filter((part) => (part ?? "").trim()).join(", ")}</p>
+              {[job.street, job.state, job.zip].some((part) => part.trim()) ? (
+                <p className="text-muted">{[job.street, job.state, job.zip].filter((part) => part.trim()).join(", ")}</p>
               ) : null}
               <p className="mt-3 text-base font-medium text-ink">{job.customerName}</p>
               {job.contactPhone.trim() ? <p className="text-muted">{job.contactPhone}</p> : null}
@@ -422,7 +414,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
                       <p className="flex min-w-0 items-baseline justify-between gap-2 text-sm text-ink">
                         <span className="min-w-0 wrap-anywhere">
                           {[line.partNumber.trim(), line.description.trim()].filter(Boolean).join(" ") || "Part"} — {line.qty}
-                          {customerView ? "" : line.noCharge ? " — No charge" : ` × ${money(line.price)} — ${money(partAmount(line))}`}
+                          {customerView ? "" : line.noCharge ? " — No charge" : ` × ${money(line.price)} — ${money(partAmount(line))} before tax${line.taxable === false ? "" : ` · ${money(partWithTax(line, taxRate))} with tax`}`}
                         </span>
                         {customerView ? null : <AddedBy code={line.addedBy} />}
                       </p>
@@ -450,7 +442,24 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
                             {line.noCharge ? "Remove no charge" : "No charge"}
                           </button>
                         ) : null}
-                        {!editor ? <p className="text-sm text-muted">{line.noCharge ? "No charge" : blankPrice ? "No price yet" : `Price ${money(line.price)}`}</p> : null}
+                        {!line.noCharge ? (
+                          <label className="inline-flex min-h-11 items-center gap-2 text-sm text-ink">
+                            <input
+                              type="checkbox"
+                              className="size-4"
+                              checked={line.taxable !== false}
+                              onChange={(event) => updatePart(job.id, line.id, { taxable: event.target.checked })}
+                            />
+                            Tax {taxRate}%
+                          </label>
+                        ) : null}
+                        {!line.noCharge && (line.price > 0 || line.description.trim() || line.partNumber.trim()) ? (
+                          <p className="text-sm text-muted">
+                            {money(partAmount(line))} before tax
+                            {line.taxable === false ? " · tax off" : ` · ${money(partWithTax(line, taxRate))} with tax`}
+                          </p>
+                        ) : null}
+                        {!editor && (line.noCharge || blankPrice) ? <p className="text-sm text-muted">{line.noCharge ? "No charge" : "No price yet"}</p> : null}
                       </>
                     )}
                   </div>
@@ -462,11 +471,6 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
 
         {started ? (
           <section className="mt-5 border-t border-line pt-4 text-sm">
-            {!summary && editor ? (
-              <Field label="Tax percent">
-                <NumberField label="Tax percent" value={job.taxPercent} max={100} onCommit={(taxPercent) => updateJob(job.id, { taxPercent })} />
-              </Field>
-            ) : null}
             {job.workNotes.trim() || !summary ? (
               <div className="mt-3">
                 {summary ? (
@@ -503,7 +507,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
               <p>Labor {money(bill.labor)}</p>
               {bill.pm > 0 ? <p>PM {money(bill.pm)}</p> : null}
               <p>Parts {money(bill.parts)}</p>
-              <p>Tax {money(bill.tax)}</p>
+              <p>Parts tax {money(bill.tax)}</p>
               <p className="text-base font-medium text-ink">Total {money(bill.total)}</p>
             </div>
             )}
@@ -553,6 +557,9 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
         ) : null}
         {customerView ? (
           <>
+            <Button variant="secondary" className="w-full" onClick={() => setCustomerView(false)}>
+              Save
+            </Button>
             <section className="rounded-xl border border-line bg-surface p-4">
               <h2 className="text-lg font-medium text-ink">Signature</h2>
               <p className="mt-1 text-sm text-muted">Review the work above, then sign.</p>
@@ -569,9 +576,6 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
                 Sign
               </Button>
             </section>
-            <Button variant="secondary" className="w-full" onClick={() => setCustomerView(false)}>
-              Back to editing
-            </Button>
           </>
         ) : (
           <>
@@ -637,11 +641,6 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
         >
           {job.status === "completed" ? "Void invoice" : "Delete work order"}
         </Button>
-        ) : null}
-        {!locked ? (
-          <Button className="w-full" onClick={saveForLater}>
-            Save
-          </Button>
         ) : null}
           </>
         )}

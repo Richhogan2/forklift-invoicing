@@ -24,6 +24,16 @@ export function partAmount(line: Pick<PartLine, "qty" | "price"> & { noCharge?: 
   return round2(line.qty * line.price);
 }
 
+export function partTax(line: Pick<PartLine, "qty" | "price"> & { noCharge?: boolean; taxable?: boolean }, rate: number): number {
+  if (line.taxable === false) return 0;
+  const percent = Number.isFinite(rate) ? Math.min(100, Math.max(0, rate)) : 0;
+  return round2(partAmount(line) * (percent / 100));
+}
+
+export function partWithTax(line: Pick<PartLine, "qty" | "price"> & { noCharge?: boolean; taxable?: boolean }, rate: number): number {
+  return round2(partAmount(line) + partTax(line, rate));
+}
+
 export const MARKUP_PRESETS = [10, 15, 20, 30] as const;
 
 export function billedFromCost(cost: number, markupPercent: number): number {
@@ -45,8 +55,8 @@ export function totals(job: Pick<Job, "labor" | "parts" | "taxPercent" | "orderT
   const labor = round2(job.labor.reduce((sum, line) => sum + laborAmount(line), 0));
   const pm = jobPmAmount(job);
   const parts = round2(job.parts.reduce((sum, line) => sum + partAmount(line), 0));
+  const tax = round2(job.parts.reduce((sum, line) => sum + partTax(line, job.taxPercent), 0));
   const subtotal = round2(labor + pm + parts);
-  const tax = round2(subtotal * (job.taxPercent / 100));
   const total = round2(subtotal + tax);
   return { labor, pm, parts, subtotal, tax, total };
 }

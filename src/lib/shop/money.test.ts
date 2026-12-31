@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { laborAmount, partAmount, totals } from "./money.ts";
+import { laborAmount, partAmount, partTax, partWithTax, totals } from "./money.ts";
 
 test("invoice totals round each line before adding", () => {
   const labor = [
@@ -32,4 +32,20 @@ test("a no-charge part is not billed", () => {
   });
   assert.equal(bill.parts, 0);
   assert.equal(bill.total, 0);
+});
+
+test("tax applies only to parts that are checked, not to labor", () => {
+  const labor = [{ id: "l", description: "Repair", hours: 2, rate: 100, addedBy: "" }];
+  const parts = [
+    { id: "taxed", partNumber: "", description: "Seal", qty: 1, price: 100, addedBy: "", taxable: true },
+    { id: "plain", partNumber: "", description: "Filter", qty: 1, price: 50, addedBy: "", taxable: false },
+  ];
+  const bill = totals({ labor, parts, taxPercent: 7, orderType: "repair", pmPlan: null });
+  assert.equal(partTax(parts[0], 7), 7);
+  assert.equal(partWithTax(parts[0], 7), 107);
+  assert.equal(partTax(parts[1], 7), 0);
+  assert.equal(bill.labor, 200);
+  assert.equal(bill.parts, 150);
+  assert.equal(bill.tax, 7);
+  assert.equal(bill.total, 357);
 });

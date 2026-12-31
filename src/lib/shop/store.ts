@@ -132,7 +132,7 @@ type ShopState = {
   addLabor: (id: string) => void;
   addPart: (id: string) => void;
   updateLabor: (jobId: string, lineId: string, patch: Partial<Pick<LaborLine, "description" | "hours" | "rate">>) => void;
-  updatePart: (jobId: string, lineId: string, patch: Partial<Pick<PartLine, "partNumber" | "description" | "qty" | "price" | "noCharge">>) => void;
+  updatePart: (jobId: string, lineId: string, patch: Partial<Pick<PartLine, "partNumber" | "description" | "qty" | "price" | "noCharge" | "taxable">>) => void;
   removeLabor: (jobId: string, lineId: string) => void;
   removePart: (jobId: string, lineId: string) => void;
   completeJob: (id: string, signature: string, signerName: string) => Promise<Job | null>;
@@ -729,7 +729,6 @@ export const useShop = create<ShopState>((set, get) => ({
         phone: input.phone,
         email: input.email,
         street: input.street,
-        city: input.city ?? "",
         state: input.state,
         zip: input.zip,
         contactPhone: input.contactPhone,
@@ -769,7 +768,6 @@ export const useShop = create<ShopState>((set, get) => ({
             phone: input.phone,
             email: input.email,
             street: input.street,
-            city: input.city ?? "",
             state: input.state,
             zip: input.zip,
             contactName: input.customerName,
@@ -809,7 +807,6 @@ export const useShop = create<ShopState>((set, get) => ({
       phone: input.phone,
       email: input.email,
       street: input.street,
-      city: input.city ?? "",
       state: input.state,
       zip: input.zip,
       contactPhone: input.contactPhone,
@@ -1006,7 +1003,6 @@ export const useShop = create<ShopState>((set, get) => ({
           phone: job.phone,
           email: job.email,
           street: job.street,
-          city: job.city ?? "",
           state: job.state,
           zip: job.zip,
           contactPhone: job.contactPhone,
@@ -1095,7 +1091,7 @@ export const useShop = create<ShopState>((set, get) => ({
     set({
       jobs: mapJob(get().jobs, id, (job) => ({
         ...job,
-        parts: [...job.parts, { id: lineId, partNumber: "", description: "", qty: 1, price: 0, addedBy: actorCode(get()) }],
+        parts: [...job.parts, { id: lineId, partNumber: "", description: "", qty: 1, price: 0, addedBy: actorCode(get()), taxable: true }],
       })),
     });
     if (isDemo()) {
@@ -1533,15 +1529,18 @@ export const useShop = create<ShopState>((set, get) => ({
     settings.laborRate = Math.max(0, settings.laborRate);
     settings.taxPercent = Math.min(100, Math.max(0, settings.taxPercent));
     settings.docPrefix = settings.docPrefix.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+    const jobs = get().jobs.map((job) =>
+      job.status === "new" || job.status === "pending" ? { ...job, taxPercent: settings.taxPercent } : job,
+    );
     if (isDemo()) {
       setActivePrefix(settings.docPrefix);
-      set({ settings });
+      set({ settings, jobs });
       saveDemoFromState();
       return;
     }
     if (!needOnline()) return;
     setActivePrefix(settings.docPrefix);
-    set({ settings });
+    set({ settings, jobs });
     schedule("settings", async () => {
       const current = useShop.getState().settings;
       await saveSettings({

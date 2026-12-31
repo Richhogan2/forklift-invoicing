@@ -98,7 +98,7 @@ export function SettingsButton() {
                   onCommit={(laborRate) => updateSettings({ laborRate })}
                 />
               </Field>
-              <Field label="Tax percent">
+              <Field label="Parts tax %" hint="Checked parts only. Labor is not taxed.">
                 <NumberField
                   label="Tax percent"
                   value={settings.taxPercent}

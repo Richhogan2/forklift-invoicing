@@ -20,7 +20,6 @@ export function workOrderQbHash(job: Job): string {
     phone: job.phone.trim(),
     email: job.email.trim(),
     street: (job.street ?? "").trim(),
-    city: (job.city ?? "").trim(),
     state: (job.state ?? "").trim(),
     zip: (job.zip ?? "").trim(),
     contactPhone: (job.contactPhone ?? "").trim(),
@@ -50,6 +49,7 @@ export function workOrderQbHash(job: Job): string {
       qty: round2(line.qty),
       price: line.noCharge ? 0 : round2(line.price),
       noCharge: line.noCharge === true,
+      taxable: line.taxable !== false,
     })),
   });
 }
@@ -60,7 +60,6 @@ export function partsOrderQbHash(order: PartsOrder): string {
     phone: order.phone.trim(),
     email: order.email.trim(),
     street: order.street.trim(),
-    city: (order.city ?? "").trim(),
     state: order.state.trim(),
     zip: order.zip.trim(),
     contactName: order.contactName.trim(),

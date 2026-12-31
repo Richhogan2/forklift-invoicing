@@ -175,6 +175,7 @@ export type PartLine = {
   price: number;
   addedBy: string;
   noCharge?: boolean;
+  taxable?: boolean;
 };
 
 export type Job = {
@@ -186,7 +187,6 @@ export type Job = {
   phone: string;
   email: string;
   street: string;
-  city?: string;
   state: string;
   zip: string;
   contactPhone: string;
@@ -238,7 +238,6 @@ export type NewJobInput = {
   phone: string;
   email: string;
   street: string;
-  city?: string;
   state: string;
   zip: string;
   contactPhone: string;
@@ -262,7 +261,6 @@ export type Company = {
   phone: string;
   email: string;
   street: string;
-  city?: string;
   state: string;
   zip: string;
   contactName: string;
@@ -435,7 +433,6 @@ export type PartsOrder = {
   phone: string;
   email: string;
   street: string;
-  city?: string;
   state: string;
   zip: string;
   contactName: string;

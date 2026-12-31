@@ -111,6 +111,7 @@ function partLine(value: unknown): PartLine {
     price: capped(row.price, MAX_MONEY),
     addedBy: code(row.addedBy),
     noCharge: row.noCharge === true,
+    taxable: row.taxable !== false,
   };
 }
 
@@ -184,7 +185,6 @@ export function parseBackup(value: unknown): ShopBackup {
       phone: str(row.phone, 40),
       email: str(row.email, 120),
       street: str(row.street, 160),
-      city: str(row.city, 80),
       state: str(row.state, 40),
       zip: str(row.zip, 20),
       contactPhone: str(row.contactPhone, 40),
@@ -318,7 +318,6 @@ function companyRecords(value: unknown): Company[] {
       phone: str(row.phone, 40),
       email: str(row.email, 160),
       street: str(row.street, 160),
-      city: str(row.city, 80),
       state: str(row.state, 40),
       zip: str(row.zip, 20),
       contactName: str(row.contactName, 120),
@@ -354,7 +353,6 @@ function partsOrderRecords(value: unknown): PartsOrder[] {
       phone: str(row.phone, 40),
       email: str(row.email, 160),
       street: str(row.street, 160),
-      city: str(row.city, 80),
       state: str(row.state, 40),
       zip: str(row.zip, 20),
       contactName: str(row.contactName, 120),

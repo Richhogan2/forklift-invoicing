@@ -97,7 +97,7 @@ function laborHoursFor(member: Person, jobs: Job[], days: DayBar[], todayKey: st
   };
 }
 
-export function hoursBoard(jobs: Job[], partsOrders: PartsOrder[], purchaseOrders: PurchaseOrder[], members: Person[], nonBillable: { userId: string; day: string; hours: number }[] = [], now = new Date()): { techs: TechHours[]; admins: TechHours[]; dispatchers: DeskCounts[]; todayKey: string } {
+export function hoursBoard(jobs: Job[], partsOrders: PartsOrder[], purchaseOrders: PurchaseOrder[], members: Person[], nonBillable: { userId: string; day: string; hours: number }[] = [], now = new Date()): { techs: TechHours[]; admins: TechHours[]; dispatcherHours: TechHours[]; dispatchers: DeskCounts[]; todayKey: string } {
   const days = weekBars(now);
   const todayKey = dayKey(now);
   const weekKeys = new Set(days.map((day) => day.key));
@@ -106,6 +106,9 @@ export function hoursBoard(jobs: Job[], partsOrders: PartsOrder[], purchaseOrder
     .map((member) => laborHoursFor(member, jobs, days, todayKey, weekKeys));
   const admins = members
     .filter((member) => member.role === "owner" && lineCode(member.shortCode))
+    .map((member) => laborHoursFor(member, jobs, days, todayKey, weekKeys));
+  const dispatcherHours = members
+    .filter((member) => member.role === "dispatcher" && lineCode(member.shortCode))
     .map((member) => laborHoursFor(member, jobs, days, todayKey, weekKeys));
   const dispatchers = members
     .filter((member) => member.role === "dispatcher" && lineCode(member.shortCode))
@@ -121,7 +124,7 @@ export function hoursBoard(jobs: Job[], partsOrders: PartsOrder[], purchaseOrder
         purchaseOrders: purchaseOrders.filter((order) => lineCode(order.creatorInitials) === code).length,
       };
     });
-  for (const list of [techs, admins]) {
+  for (const list of [techs, admins, dispatcherHours]) {
     for (const person of list) {
       const mine = nonBillable.filter((entry) => entry.userId === person.userId);
       let extra = 0;
@@ -139,7 +142,7 @@ export function hoursBoard(jobs: Job[], partsOrders: PartsOrder[], purchaseOrder
       person.total = round1(person.total + extra);
     }
   }
-  return { techs, admins, dispatchers, todayKey };
+  return { techs, admins, dispatcherHours, dispatchers, todayKey };
 }
 
 export type DayLine = {

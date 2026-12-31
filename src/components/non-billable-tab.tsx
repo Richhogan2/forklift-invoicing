@@ -11,7 +11,7 @@ export function NonBillableTab() {
 
   function submit() {
     if (hours <= 0 || !note.trim()) return;
-    if (!window.confirm("This cannot be edited later. Are you sure the hours and description are correct?")) return;
+    if (!window.confirm("Save these hours? You won't be able to change them later — an administrator can correct them if needed.")) return;
     void add(day, hours, note).then(() => {
       void navigate({ to: "/", search: { tab: null, order: null, list: null } });
     });

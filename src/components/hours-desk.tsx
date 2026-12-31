@@ -52,6 +52,12 @@ function TechCard({ person, todayKey, mine }: { person: TechHours; todayKey: str
         <div className={`h-full ${person.today >= DAY_GOAL ? "bg-done" : "bg-accent"}`} style={{ width: `${Math.min(100, (person.today / DAY_GOAL) * 100)}%` }} />
       </div>
       <DayStrip days={person.days} todayKey={todayKey} />
+      <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted">
+        <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-sm bg-accent" /> Billed</span>
+        <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-sm bg-amber-500" /> Warranty / free</span>
+        <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-sm bg-violet-500" /> After hours</span>
+        <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-sm bg-emerald-500" /> Non-billable</span>
+      </p>
       <p className="mt-3 text-sm text-ink">
         This week {hoursLabel(person.week)} / {WEEK_GOAL} hrs
         <span className="text-muted"> · {hoursLabel(person.total)} hrs on invoices</span>
@@ -140,7 +146,7 @@ export function HoursDesk() {
   const members = useShop((state) => state.members);
   const people = members.length > 0 ? members : [{ userId, name: userName, role, email: "", shortCode }];
   const board = hoursBoard(jobs, partsOrders, purchaseOrders, people, nonBillable);
-  const mineTech = board.techs.find((person) => person.userId === userId) ?? board.admins.find((person) => person.userId === userId);
+  const mineTech = board.techs.find((person) => person.userId === userId) ?? board.admins.find((person) => person.userId === userId) ?? board.dispatcherHours.find((person) => person.userId === userId);
   const mineDesk = board.dispatchers.find((person) => person.userId === userId);
   const [day, setDay] = useState(board.todayKey);
   const looked = hoursOnDay(jobs, people, day, nonBillable);
@@ -158,8 +164,8 @@ export function HoursDesk() {
   if (role === "dispatcher") {
     return (
       <div className="mt-5 grid gap-4">
-        
-        {mineDesk ? <DeskCard person={mineDesk} mine /> : <p className="text-sm text-muted">No desk totals yet.</p>}
+        {mineTech ? <TechCard person={mineTech} todayKey={board.todayKey} mine /> : <p className="text-sm text-muted">No hours yet.</p>}
+        {mineDesk ? <DeskCard person={mineDesk} mine /> : null}
       </div>
     );
   }

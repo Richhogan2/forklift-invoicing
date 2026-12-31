@@ -1,1 +1,173 @@
-PLACEHOLDER
+import { lineCode } from "./prefix.ts";
+import type { Job, PartsOrder, PurchaseOrder } from "./types.ts";
+
+export const DAY_GOAL = 8;
+export const WEEK_GOAL = 40;
+
+export type DayBar = { key: string; label: string; hours: number };
+
+export type TechHours = {
+  userId: string;
+  name: string;
+  code: string;
+  today: number;
+  week: number;
+  total: number;
+  warranty: number;
+  afterHours: number;
+  pending: number;
+  closed: number;
+  days: DayBar[];
+};
+
+export type DeskCounts = {
+  userId: string;
+  name: string;
+  code: string;
+  created: number;
+  linked: number;
+  parts: number;
+  purchaseOrders: number;
+};
+
+type Person = { userId: string; name: string; role: string; shortCode: string };
+
+const LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+function dayKey(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+export function weekBars(now: Date): DayBar[] {
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const weekday = start.getDay();
+  start.setDate(start.getDate() + (weekday === 0 ? -6 : 1 - weekday));
+  return LABELS.map((label, index) => {
+    const date = new Date(start);
+    date.setDate(start.getDate() + index);
+    return { key: dayKey(date), label, hours: 0 };
+  });
+}
+
+function round1(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function laborHoursFor(member: Person, jobs: Job[], days: DayBar[], todayKey: string, weekKeys: Set<string>): TechHours {
+  const code = lineCode(member.shortCode);
+  const bars = days.map((day) => ({ ...day, hours: 0 }));
+  let total = 0;
+  let warranty = 0;
+  let afterHours = 0;
+  for (const job of jobs) {
+    if (job.status === "void") continue;
+    for (const line of job.labor) {
+      if (lineCode(line.addedBy) !== code || !line.description.trim() || line.hours <= 0) continue;
+      const stamp = line.addedAt || job.startedAt || job.createdAt;
+      const date = new Date(stamp);
+      if (Number.isNaN(date.getTime())) continue;
+      total += line.hours;
+      if (line.warranty) warranty += line.hours;
+      if (line.afterHours) afterHours += line.hours;
+      const key = dayKey(date);
+      const bar = bars.find((item) => item.key === key);
+      if (bar && weekKeys.has(key)) bar.hours = round1(bar.hours + line.hours);
+    }
+  }
+  return {
+    userId: member.userId,
+    name: member.name || code,
+    code,
+    today: bars.find((day) => day.key === todayKey)?.hours ?? 0,
+    week: round1(bars.reduce((sum, day) => sum + day.hours, 0)),
+    total: round1(total),
+    warranty: round1(warranty),
+    afterHours: round1(afterHours),
+    pending: jobs.filter((job) => job.assignedUserId === member.userId && job.status === "pending").length,
+    closed: jobs.filter((job) => job.assignedUserId === member.userId && job.status === "completed").length,
+    days: bars,
+  };
+}
+
+export function hoursBoard(jobs: Job[], partsOrders: PartsOrder[], purchaseOrders: PurchaseOrder[], members: Person[], now = new Date()): { techs: TechHours[]; admins: TechHours[]; dispatchers: DeskCounts[]; todayKey: string } {
+  const days = weekBars(now);
+  const todayKey = dayKey(now);
+  const weekKeys = new Set(days.map((day) => day.key));
+  const techs = members
+    .filter((member) => member.role === "tech" && lineCode(member.shortCode))
+    .map((member) => laborHoursFor(member, jobs, days, todayKey, weekKeys));
+  const admins = members
+    .filter((member) => member.role === "owner" && lineCode(member.shortCode))
+    .map((member) => laborHoursFor(member, jobs, days, todayKey, weekKeys));
+  const dispatchers = members
+    .filter((member) => member.role === "dispatcher" && lineCode(member.shortCode))
+    .map((member) => {
+      const code = lineCode(member.shortCode);
+      return {
+        userId: member.userId,
+        name: member.name || code,
+        code,
+        created: jobs.filter((job) => lineCode(job.creatorInitials) === code).length,
+        linked: jobs.filter((job) => lineCode(job.linkedBy) === code && job.assignedUserId).length,
+        parts: partsOrders.filter((order) => lineCode(order.creatorInitials) === code).length,
+        purchaseOrders: purchaseOrders.filter((order) => lineCode(order.creatorInitials) === code).length,
+      };
+    });
+  return { techs, admins, dispatchers, todayKey };
+}
+
+export type DayLine = {
+  jobId: string;
+  number: number;
+  initials: string;
+  company: string;
+  hours: number;
+  description: string;
+};
+
+export type TechDay = {
+  userId: string;
+  name: string;
+  code: string;
+  hours: number;
+  lines: DayLine[];
+};
+
+export function hoursOnDay(jobs: Job[], members: Person[], day: string): TechDay[] {
+  return members
+    .filter((member) => (member.role === "tech" || member.role === "owner") && lineCode(member.shortCode))
+    .map((member) => {
+      const code = lineCode(member.shortCode);
+      const lines: DayLine[] = [];
+      for (const job of jobs) {
+        if (job.status === "void") continue;
+        for (const line of job.labor) {
+          if (lineCode(line.addedBy) !== code || !line.description.trim() || line.hours <= 0) continue;
+          const stamp = line.addedAt || job.startedAt || job.createdAt;
+          const date = new Date(stamp);
+          if (Number.isNaN(date.getTime()) || dayKey(date) !== day) continue;
+          lines.push({
+            jobId: job.id,
+            number: job.number,
+            initials: job.creatorInitials,
+            company: job.company || job.customerName,
+            hours: line.hours,
+            description: line.description.trim(),
+          });
+        }
+      }
+      return {
+        userId: member.userId,
+        name: member.name || code,
+        code,
+        hours: round1(lines.reduce((sum, line) => sum + line.hours, 0)),
+        lines,
+      };
+    });
+}
+
+export function hoursFor(board: ReturnType<typeof hoursBoard>, userId: string, code: string): TechHours | null {
+  return board.techs.find((person) => person.userId === userId) ?? board.admins.find((person) => person.userId === userId) ?? board.techs.find((person) => person.code === lineCode(code)) ?? board.admins.find((person) => person.code === lineCode(code)) ?? null;
+}

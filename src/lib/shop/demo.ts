@@ -1,5 +1,7 @@
-import type { ShopMember } from "@/lib/shop/api";
 import type {
+  NonBillable, ShopMember } from "@/lib/shop/api";
+import type {
+  NonBillable,
   Company,
   Job,
   PartsOrder,
@@ -14,7 +16,7 @@ import type {
 
 const FLAG = "service-desk-demo";
 const DATA = "service-desk-demo-data";
-const DEMO_VERSION = 5;
+const DEMO_VERSION = 7;
 
 export const DEMO_ACTORS: ShopMember[] = [
   { userId: "demo-admin", name: "Avery Admin", email: "admin@demoshop.example", role: "owner", shortCode: "AA" },
@@ -29,6 +31,7 @@ export type DemoBoard = {
   companies: Company[];
   partsOrders: PartsOrder[];
   decisions: ShopDecision[];
+  nonBillable: NonBillable[];
   members: ShopMember[];
   inviteCode: string;
 };
@@ -132,7 +135,16 @@ export function demoSeed(): DemoBoard {
       startedAt: started ? when : null,
       completedAt: completed ? when : null,
       labor: started
-        ? [{ id: `demo-labor-${index + 1}`, description: pm ? "Planned maintenance on site." : "Diagnosed and repaired the truck.", hours: index === 2 ? 3 : 1 + (index % 3), rate: 135, addedBy: DEMO_ACTORS[index % DEMO_ACTORS.length].shortCode, addedAt: index === 2 ? new Date().toISOString() : when }]
+        ? [{
+            id: `demo-labor-${index + 1}`,
+            description: pm ? "Planned maintenance on site." : index % 7 === 0 ? "Warranty repair on the mast." : index % 6 === 0 ? "After-hours call-out." : "Diagnosed and repaired the truck.",
+            hours: index === 2 ? 3 : 1 + (index % 3),
+            rate: index % 6 === 0 ? 200 : 135,
+            warranty: index % 7 === 0,
+            afterHours: index % 6 === 0,
+            addedBy: DEMO_ACTORS[index % DEMO_ACTORS.length].shortCode,
+            addedAt: index === 2 ? new Date().toISOString() : when,
+          }]
         : [],
       parts: started && !pm
         ? [{ id: `demo-part-${index + 1}`, partNumber: `P-${100 + index}`, description: "Service part", qty: 1, price: 24 + index, addedBy: "DM" }]
@@ -229,12 +241,23 @@ export function demoSeed(): DemoBoard {
     opId: `demo-op-${index + 1}`,
   }));
 
+
+  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = daysAgo(1).slice(0, 10);
+  const nonBillable: NonBillable[] = [
+    { id: "demo-nb-1", userId: "demo-tech", day: today, hours: 2, description: "Shop cleanup and parts organization.", createdAt: new Date().toISOString() },
+    { id: "demo-nb-2", userId: "demo-admin", day: today, hours: 1.5, description: "Customer calls and scheduling.", createdAt: new Date().toISOString() },
+    { id: "demo-nb-3", userId: "demo-tech", day: yesterday, hours: 3, description: "Training on new diagnostic equipment.", createdAt: daysAgo(1) },
+    { id: "demo-nb-4", userId: "demo-dispatch", day: yesterday, hours: 1, description: "Inventory count.", createdAt: daysAgo(1) },
+  ];
+
   return {
     settings: {
       shopName: "Demo Shop",
       shopPhone: "401-555-0100",
       shopEmail: "desk@demoshop.example",
       laborRate: 135,
+      afterHoursRate: 200,
       taxPercent: 7,
       nextNumber: 1021,
       nextPo: 1070,
@@ -245,6 +268,7 @@ export function demoSeed(): DemoBoard {
     companies,
     partsOrders,
     decisions,
+    nonBillable,
     members: DEMO_ACTORS,
     inviteCode: "DEMO01",
   };

@@ -670,6 +670,7 @@ export const useShop = create<ShopState>((set, get) => ({
       };
       set({
         ...applyBoard(board),
+        nonBillable: saved.nonBillable || [],
         userId: actor.userId,
         userName: actor.name,
         userEmail: actor.email,

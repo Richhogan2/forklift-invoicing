@@ -199,6 +199,20 @@ export function HoursDesk() {
   return (
     <div className="mt-5 grid gap-4">
       
+      <label className="block text-sm">
+        <span className="mb-1 block text-ink">Week of</span>
+        <input
+          type="date"
+          value={weekDate}
+          max={new Date().toISOString().slice(0, 10)}
+          onChange={(event) => {
+            const next = event.target.value || new Date().toISOString().slice(0, 10);
+            setWeekDate(next);
+            setDay(next);
+          }}
+          className="min-h-11 w-full rounded-sm border border-line bg-surface px-3 text-base text-ink"
+        />
+      </label>
       <section className="rounded-xl border border-line bg-surface p-4">
         <h2 className="text-lg font-medium text-ink">Look up a day</h2>
         <p className="mt-1 text-sm text-muted">Hours each tech or administrator wrote on invoices that day.</p>
@@ -207,8 +221,12 @@ export function HoursDesk() {
           <input
             type="date"
             value={day}
-            max={board.todayKey}
-            onChange={(event) => setDay(event.target.value || board.todayKey)}
+            max={new Date().toISOString().slice(0, 10)}
+            onChange={(event) => {
+              const next = event.target.value || new Date().toISOString().slice(0, 10);
+              setDay(next);
+              setWeekDate(next);
+            }}
             className="min-h-11 w-full rounded-sm border border-line bg-surface px-3 text-base text-ink"
           />
         </label>

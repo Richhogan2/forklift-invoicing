@@ -197,6 +197,8 @@ async function ensureSchema(): Promise<void> {
     await sql`alter table shop_members add column if not exists short_code text not null default ''`;
     await sql`alter table labor_lines add column if not exists added_by text not null default ''`;
     await sql`alter table labor_lines add column if not exists added_at timestamptz`;
+    await sql`alter table labor_lines add column if not exists warranty boolean not null default false`;
+    await sql`alter table labor_lines add column if not exists after_hours boolean not null default false`;
     await sql`alter table part_lines add column if not exists added_by text not null default ''`;
     await sql`alter table part_lines add column if not exists no_charge boolean not null default false`;
     await sql`alter table part_lines add column if not exists taxable boolean not null default true`;
@@ -397,7 +399,7 @@ async function loadBoard(shopId: string, userId: string): Promise<ShopBoard> {
     order by created_at desc
   `;
   const laborRows = await sql<Record<string, unknown>>`
-    select l.id, l.job_id, l.description, l.hours, l.rate, l.added_by, l.added_at
+    select l.id, l.job_id, l.description, l.hours, l.rate, l.added_by, l.added_at, l.warranty, l.after_hours
     from labor_lines l
     join jobs j on j.id = l.job_id
     where j.shop_id = ${shopId}
@@ -420,6 +422,8 @@ async function loadBoard(shopId: string, userId: string): Promise<ShopBoard> {
       rate: num(row.rate),
       addedBy: lineCode(String(row.added_by ?? "")),
       addedAt: iso(row.added_at) ?? undefined,
+      warranty: row.warranty === true || row.warranty === 1 || row.warranty === "t",
+      afterHours: row.after_hours === true || row.after_hours === 1 || row.after_hours === "t",
     });
     labor.set(String(row.job_id), list);
   }
@@ -1277,6 +1281,8 @@ export const saveLabor = createServerFn({ method: "POST" })
       description: text(input?.line?.description, MAX_NOTE),
       hours: hoursField(input?.line?.hours),
       rate: rateField(input?.line?.rate),
+      warranty: input?.line?.warranty === true,
+      afterHours: input?.line?.afterHours === true,
     },
   }))
   .handler(async ({ context, data }): Promise<WriteResult> => {
@@ -1285,11 +1291,13 @@ export const saveLabor = createServerFn({ method: "POST" })
     await ensureSchema();
     const sql = await getSql();
     const code = await actorCode(member.shopId, context.userId);
-    const keepRate = member.role === "tech";
+    const keepRate = member.role === "tech" && data.line.afterHours !== true;
     const updated = await sql<{ id: string }>`
       update labor_lines l set
         description = ${data.line.description}, hours = ${data.line.hours},
         rate = case when ${keepRate} then l.rate else ${data.line.rate} end,
+        warranty = ${data.line.warranty},
+        after_hours = ${data.line.afterHours},
         added_by = case
           when l.description = '' and ${data.line.description} <> '' then ${code}
           else l.added_by

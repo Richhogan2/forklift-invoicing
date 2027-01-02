@@ -523,12 +523,12 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
                 {summary ? (
                   job.workNotes.trim() ? (
                     <>
-                      <p className="font-medium text-ink">Work performed</p>
+                      <p className="font-medium text-ink">Truck Notes</p>
                       <p className="whitespace-pre-wrap wrap-anywhere text-ink">{job.workNotes}</p>
                     </>
                   ) : null
                 ) : (
-                  <Field label="Work performed">
+                  <Field label="Truck Notes">
                     <TextArea value={job.workNotes} onChange={(event) => updateJob(job.id, { workNotes: event.target.value })} />
                   </Field>
                 )}

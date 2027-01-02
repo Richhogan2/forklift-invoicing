@@ -137,7 +137,7 @@ type ShopState = {
   startJob: (id: string) => void;
   addLabor: (id: string) => void;
   addPart: (id: string) => void;
-  updateLabor: (jobId: string, lineId: string, patch: Partial<Pick<LaborLine, "description" | "hours" | "rate">>) => void;
+  updateLabor: (jobId: string, lineId: string, patch: Partial<Pick<LaborLine, "description" | "hours" | "rate" | "warranty" | "afterHours">>) => void;
   updatePart: (jobId: string, lineId: string, patch: Partial<Pick<PartLine, "partNumber" | "description" | "qty" | "price" | "noCharge" | "taxable">>) => void;
   removeLabor: (jobId: string, lineId: string) => void;
   removePart: (jobId: string, lineId: string) => void;
@@ -1190,7 +1190,7 @@ export const useShop = create<ShopState>((set, get) => ({
           labor: job.labor.map((line) => {
             if (line.id !== lineId) return line;
             const next = { ...line, ...patch };
-            if (get().role === "tech") next.rate = line.rate;
+            if (get().role === "tech" && !("afterHours" in patch)) next.rate = line.rate;
             const claiming = !line.description.trim() && next.description.trim();
             return claiming ? { ...next, addedBy: actorCode(get()) } : next;
           }),

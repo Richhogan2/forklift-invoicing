@@ -158,9 +158,12 @@ export const STATUS_LABEL: Record<JobStatus, string> = {
   void: "Void",
 };
 
+export type LaborStatus = "return" | "parts" | "approval" | "completed";
+
 export type LaborLine = {
   warranty?: boolean;
   afterHours?: boolean;
+  status?: LaborStatus;
   id: string;
   description: string;
   hours: number;

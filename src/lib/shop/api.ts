@@ -199,6 +199,7 @@ async function ensureSchema(): Promise<void> {
     await sql`alter table labor_lines add column if not exists added_at timestamptz`;
     await sql`alter table labor_lines add column if not exists warranty boolean not null default false`;
     await sql`alter table labor_lines add column if not exists after_hours boolean not null default false`;
+    await sql`alter table labor_lines add column if not exists status text not null default ''`;
     await sql`alter table part_lines add column if not exists added_by text not null default ''`;
     await sql`alter table part_lines add column if not exists no_charge boolean not null default false`;
     await sql`alter table part_lines add column if not exists taxable boolean not null default true`;
@@ -399,7 +400,7 @@ async function loadBoard(shopId: string, userId: string): Promise<ShopBoard> {
     order by created_at desc
   `;
   const laborRows = await sql<Record<string, unknown>>`
-    select l.id, l.job_id, l.description, l.hours, l.rate, l.added_by, l.added_at, l.warranty, l.after_hours
+    select l.id, l.job_id, l.description, l.hours, l.rate, l.added_by, l.added_at, l.warranty, l.after_hours, l.status
     from labor_lines l
     join jobs j on j.id = l.job_id
     where j.shop_id = ${shopId}
@@ -424,6 +425,7 @@ async function loadBoard(shopId: string, userId: string): Promise<ShopBoard> {
       addedAt: iso(row.added_at) ?? undefined,
       warranty: row.warranty === true || row.warranty === 1 || row.warranty === "t",
       afterHours: row.after_hours === true || row.after_hours === 1 || row.after_hours === "t",
+      status: (["return", "parts", "approval", "completed"].includes(String(row.status)) ? String(row.status) : undefined) as LaborLine["status"],
     });
     labor.set(String(row.job_id), list);
   }
@@ -1283,6 +1285,7 @@ export const saveLabor = createServerFn({ method: "POST" })
       rate: rateField(input?.line?.rate),
       warranty: input?.line?.warranty === true,
       afterHours: input?.line?.afterHours === true,
+      status: (["return", "parts", "approval", "completed"].includes(String(input?.line?.status)) ? String(input.line.status) : "") as LaborLine["status"],
     },
   }))
   .handler(async ({ context, data }): Promise<WriteResult> => {
@@ -1301,6 +1304,7 @@ export const saveLabor = createServerFn({ method: "POST" })
         end,
         warranty = ${data.line.warranty},
         after_hours = ${data.line.afterHours},
+        status = ${data.line.status ?? ""},
         added_by = case
           when l.description = '' and ${data.line.description} <> '' then ${code}
           else l.added_by

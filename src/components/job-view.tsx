@@ -388,6 +388,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
                   {summary || locked ? (
                     <div className="grid min-w-0 gap-1 text-sm text-ink">
                       <p className="whitespace-pre-wrap wrap-anywhere">{line.description.trim() || "Labor"}</p>
+                      {line.status ? <p className="text-xs text-muted">{({ return: "New to return", parts: "Parts on order", approval: "Waiting on approval", completed: "Completed" } as const)[line.status]}</p> : null}
                       {customerView ? null : (
                         <p className="flex items-baseline justify-between gap-2">
                           <span>
@@ -436,6 +437,24 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
                         >
                           After hours
                         </button>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {([
+                          ["return", "New to return"],
+                          ["parts", "Parts on order"],
+                          ["approval", "Waiting on approval"],
+                          ["completed", "Completed"],
+                        ] as const).map(([value, label]) => (
+                          <button
+                            key={value}
+                            type="button"
+                            aria-pressed={line.status === value}
+                            className={`min-h-11 rounded-sm border px-3 text-sm font-medium ${line.status === value ? "border-accent bg-accent text-accent-fg" : "border-line bg-surface text-ink"}`}
+                            onClick={() => updateLabor(job.id, line.id, { status: value })}
+                          >
+                            {label}
+                          </button>
+                        ))}
                       </div>
                     </>
                   )}

@@ -1120,13 +1120,14 @@ export const useShop = create<ShopState>((set, get) => ({
     if (!current || current.startedAt || closedJob(current.status)) return;
     const settings = get().settings;
     const lineId = crypto.randomUUID();
+    const isPm = current.orderType === "pm";
     set({
       jobs: mapJob(get().jobs, id, (job) => ({
         ...job,
         status: "pending",
         startedAt: new Date().toISOString(),
         taxPercent: settings.taxPercent,
-        labor: [{ id: lineId, description: "", hours: 1, rate: settings.laborRate, addedBy: actorCode(get()), addedAt: new Date().toISOString() }],
+        labor: isPm ? job.labor : [{ id: lineId, description: "", hours: 1, rate: settings.laborRate, addedBy: actorCode(get()), addedAt: new Date().toISOString() }],
       })),
     });
     if (isDemo()) {

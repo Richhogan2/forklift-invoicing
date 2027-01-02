@@ -388,7 +388,7 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
                   {summary || locked ? (
                     <div className="grid min-w-0 gap-1 text-sm text-ink">
                       <p className="whitespace-pre-wrap wrap-anywhere">{line.description.trim() || "Labor"}</p>
-                      {line.status ? <p className="text-xs text-muted">{({ return: "New to return", parts: "Parts on order", approval: "Waiting on approval", completed: "Completed" } as const)[line.status]}</p> : null}
+                      {line.status ? <p className="text-xs text-muted">{({ return: "Need to Return", parts: "Parts on order", approval: "Waiting on approval", completed: "Completed" } as const)[line.status]}</p> : null}
                       {customerView ? null : (
                         <p className="flex items-baseline justify-between gap-2">
                           <span>
@@ -438,9 +438,10 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
                           After hours
                         </button>
                       </div>
+                      <p className="mt-1 text-xs text-muted">End of day status — what happens next with this work.</p>
                       <div className="flex flex-wrap gap-2">
                         {([
-                          ["return", "New to return"],
+                          ["return", "Need to Return"],
                           ["parts", "Parts on order"],
                           ["approval", "Waiting on approval"],
                           ["completed", "Completed"],

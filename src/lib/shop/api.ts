@@ -1204,13 +1204,16 @@ export const startJob = createServerFn({ method: "POST" })
     const job = opened[0];
     if (!canAttachLine(job ? { shopId: String(job.shop_id), status: String(job.status) } : null, shopId)) return;
     const code = await actorCode(shopId, context.userId);
-    await sql`
-      insert into labor_lines (id, job_id, position, description, hours, rate, added_by, added_at)
-      select ${data.lineId || crypto.randomUUID()}, j.id, 0, '', 1, ${clampNumber(shops[0]?.labor_rate, MAX_RATE) || 135}, ${code}, now()
-      from jobs j
-      where j.id = ${data.id} and j.shop_id = ${shopId} and j.status in ('new', 'pending')
-      on conflict (id) do nothing
-    `;
+    const kind = await sql<{ work_order_type: string }>`select work_order_type from jobs where id = ${data.id} and shop_id = ${shopId}`;
+    if (kind[0]?.work_order_type !== "pm") {
+      await sql`
+        insert into labor_lines (id, job_id, position, description, hours, rate, added_by, added_at)
+        select ${data.lineId || crypto.randomUUID()}, j.id, 0, '', 1, ${clampNumber(shops[0]?.labor_rate, MAX_RATE) || 135}, ${code}, now()
+        from jobs j
+        where j.id = ${data.id} and j.shop_id = ${shopId} and j.status in ('new', 'pending')
+        on conflict (id) do nothing
+      `;
+    }
   });
 
 export const addLabor = createServerFn({ method: "POST" })

@@ -281,7 +281,10 @@ export function HoursDesk() {
       </section>
       <section className="grid gap-3">
         <h2 className="text-sm font-medium text-muted">Dispatchers</h2>
-        {board.dispatchers.length === 0 ? <p className="text-sm text-muted">No dispatchers yet.</p> : null}
+        {board.dispatcherHours.length === 0 && board.dispatchers.length === 0 ? <p className="text-sm text-muted">No dispatchers yet.</p> : null}
+        {board.dispatcherHours.map((person) => (
+          <TechCard key={person.userId} person={person} todayKey={board.todayKey} />
+        ))}
         {board.dispatchers.map((person) => (
           <DeskCard key={person.userId} person={person} />
         ))}

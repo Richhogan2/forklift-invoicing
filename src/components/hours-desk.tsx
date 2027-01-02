@@ -150,17 +150,28 @@ export function HoursDesk() {
   const purchaseOrders = useShop((state) => state.purchaseOrders);
   const members = useShop((state) => state.members);
   const people = members.length > 0 ? members : [{ userId, name: userName, role, email: "", shortCode }];
-  const board = hoursBoard(jobs, partsOrders, purchaseOrders, people, nonBillable);
+  const [weekDate, setWeekDate] = useState(new Date().toISOString().slice(0, 10));
+  const weekNow = new Date(`${weekDate}T12:00:00`);
+  const board = hoursBoard(jobs, partsOrders, purchaseOrders, people, nonBillable, Number.isNaN(weekNow.getTime()) ? new Date() : weekNow);
   const mineTech = board.techs.find((person) => person.userId === userId) ?? board.admins.find((person) => person.userId === userId) ?? board.dispatcherHours.find((person) => person.userId === userId);
   const mineDesk = board.dispatchers.find((person) => person.userId === userId);
-  const [day, setDay] = useState(board.todayKey);
+  const [day, setDay] = useState(new Date().toISOString().slice(0, 10));
   const looked = hoursOnDay(jobs, people, day, nonBillable);
   const dayLabel = new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 
   if (role === "tech") {
     return (
       <div className="mt-5 grid gap-4">
-        
+        <label className="block text-sm">
+          <span className="mb-1 block text-ink">Week of</span>
+          <input
+            type="date"
+            value={weekDate}
+            max={new Date().toISOString().slice(0, 10)}
+            onChange={(event) => setWeekDate(event.target.value || new Date().toISOString().slice(0, 10))}
+            className="min-h-11 w-full rounded-sm border border-line bg-surface px-3 text-base text-ink"
+          />
+        </label>
         {mineTech ? <TechCard person={mineTech} todayKey={board.todayKey} mine /> : <p className="text-sm text-muted">No hours yet.</p>}
       </div>
     );

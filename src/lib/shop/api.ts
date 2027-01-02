@@ -1291,11 +1291,14 @@ export const saveLabor = createServerFn({ method: "POST" })
     await ensureSchema();
     const sql = await getSql();
     const code = await actorCode(member.shopId, context.userId);
-    const keepRate = member.role === "tech" && data.line.afterHours !== true;
+    const isTech = member.role === "tech";
     const updated = await sql<{ id: string }>`
       update labor_lines l set
         description = ${data.line.description}, hours = ${data.line.hours},
-        rate = case when ${keepRate} then l.rate else ${data.line.rate} end,
+        rate = case
+          when ${isTech} and l.after_hours = ${data.line.afterHours} then l.rate
+          else ${data.line.rate}
+        end,
         warranty = ${data.line.warranty},
         after_hours = ${data.line.afterHours},
         added_by = case

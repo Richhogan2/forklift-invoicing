@@ -1189,6 +1189,9 @@ export const useShop = create<ShopState>((set, get) => ({
           ...job,
           labor: job.labor.map((line) => {
             if (line.id !== lineId) return line;
+            const lineDay = (line.addedAt || job.startedAt || job.createdAt || "").slice(0, 10);
+            const today = new Date().toISOString().slice(0, 10);
+            if (get().role !== "owner" && lineDay && lineDay < today) return line;
             const next = { ...line, ...patch };
             if (get().role === "tech" && !("afterHours" in patch)) next.rate = line.rate;
             const claiming = !line.description.trim() && next.description.trim();

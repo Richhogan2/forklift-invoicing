@@ -379,9 +379,13 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
             </div>
             {job.labor.length === 0 ? <p className="mt-2 text-sm text-muted">No labor yet.</p> : null}
             <div className="mt-2 grid gap-4">
-              {job.labor.map((line) => (
+              {job.labor.map((line) => {
+                const lineDay = (line.addedAt || job.startedAt || job.createdAt || "").slice(0, 10);
+                const today = new Date().toISOString().slice(0, 10);
+                const locked = role !== "owner" && lineDay !== "" && lineDay < today;
+                return (
                 <div key={line.id} className="grid min-w-0 gap-2 border-t border-line pt-3 first:border-t-0 first:pt-0">
-                  {summary ? (
+                  {summary || locked ? (
                     <div className="grid min-w-0 gap-1 text-sm text-ink">
                       <p className="whitespace-pre-wrap wrap-anywhere">{line.description.trim() || "Labor"}</p>
                       {customerView ? null : (
@@ -435,8 +439,10 @@ export function JobView({ jobId, from }: { jobId: string; from: HomeTab }) {
                       </div>
                     </>
                   )}
+                  {locked && !summary ? <p className="text-xs text-muted">Locked — this day has passed. Add a new labor line for today. An administrator can still edit this one.</p> : null}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         ) : null}

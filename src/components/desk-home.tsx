@@ -50,6 +50,7 @@ const DESK_TABS: HomeTab[] = ["find-company", "service-area", "customer-map"];
 
 function canOpen(tab: HomeTab, role: string) {
   if (tab === "financials" || tab === "decisions") return role === "owner";
+  if (tab === "send-qb" || tab === "create-parts" || tab === "find-parts" || tab === "planned-maintenance") return role === "owner" || role === "dispatcher";
   if (DESK_TABS.includes(tab)) return role === "owner" || role === "dispatcher";
   return true;
 }

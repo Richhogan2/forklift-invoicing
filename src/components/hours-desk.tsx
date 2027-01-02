@@ -180,6 +180,16 @@ export function HoursDesk() {
   if (role === "dispatcher") {
     return (
       <div className="mt-5 grid gap-4">
+        <label className="block text-sm">
+          <span className="mb-1 block text-ink">Week of</span>
+          <input
+            type="date"
+            value={weekDate}
+            max={new Date().toISOString().slice(0, 10)}
+            onChange={(event) => setWeekDate(event.target.value || new Date().toISOString().slice(0, 10))}
+            className="min-h-11 w-full rounded-sm border border-line bg-surface px-3 text-base text-ink"
+          />
+        </label>
         {mineTech ? <TechCard person={mineTech} todayKey={board.todayKey} mine /> : <p className="text-sm text-muted">No hours yet.</p>}
         {mineDesk ? <DeskCard person={mineDesk} mine /> : null}
       </div>
